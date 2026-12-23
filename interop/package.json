@@ -8,5 +8,8 @@
     "capnweb": "0.13.1",
     "vitest": "3.2.7",
     "ws": "8.21.1"
+  },
+  "scripts": {
+    "reference-tests": "node reference.mjs && vitest run"
   }
 }

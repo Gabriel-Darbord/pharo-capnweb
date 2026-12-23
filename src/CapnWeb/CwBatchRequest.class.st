@@ -87,7 +87,7 @@ CwBatchRequest >> post: aString [
 	^ [
 		  client
 			  url: url;
-			  timeout: options limits batchTimeout asSeconds;
+			  timeout: options limits batchTimeout asMilliSeconds / 1000;
 			  numberOfRetries: 0;
 			  enforceHttpSuccess: false;
 			  maximumEntitySize: options limits maxWaitingBytes;

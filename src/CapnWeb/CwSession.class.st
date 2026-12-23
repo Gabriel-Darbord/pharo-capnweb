@@ -385,7 +385,7 @@ CwSession >> inputEnded: aCwError [
 
 	CwTurn for: executor do: [
 			inputEnd := aCwError.
-			imports values do: [ :each | each inputEnded: aCwError ] ]
+			imports valuesDo: [ :each | each inputEnded: aCwError ] ]
 ]
 
 { #category : 'testing' }
@@ -581,6 +581,13 @@ CwSession >> remoteMain [
 	"Answer the stub for the main object of the other side. To release it is to end the session."
 
 	^ remoteMain
+]
+
+{ #category : 'calling' }
+CwSession >> run: aBlock [
+	"Run a block of the application among the calls of the other side, when it is its turn."
+
+	CwTurn for: executor do: [ executor run: aBlock ]
 ]
 
 { #category : 'sending' }

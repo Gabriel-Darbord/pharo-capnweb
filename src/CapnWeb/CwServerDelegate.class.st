@@ -131,6 +131,17 @@ CwServerDelegate >> mainFrom: aBlock [
 	mainBlock := aBlock
 ]
 
+{ #category : 'private' }
+CwServerDelegate >> openWebSocket: aZnRequest [
+	"Answer the response that turns the connection into a WebSocket. Zinc runs the handler once it is sent."
+
+	| main |
+	main := mainBlock cull: aZnRequest.
+	^ ZnWebSocketDelegate new
+		  handler: [ :webSocket | self serve: main on: webSocket stream ];
+		  webSocketResponseForRequest: aZnRequest
+]
+
 { #category : 'accessing' }
 CwServerDelegate >> options: aCwOptions [
 
@@ -154,7 +165,19 @@ CwServerDelegate >> refuse: anInteger because: aString [
 CwServerDelegate >> responseFor: aZnRequest [
 
 	aZnRequest method = #POST ifTrue: [ ^ self answerBatch: aZnRequest ].
+	(ZnWebSocketDelegate new isValidWebSocketRequest: aZnRequest) ifTrue: [ ^ self openWebSocket: aZnRequest ].
 	^ self refuse: 405 because: 'This endpoint only accepts POST requests.'
+]
+
+{ #category : 'private' }
+CwServerDelegate >> serve: anObject on: aStream [
+
+	| transport session |
+	transport := CwWebSocketTransport serveOn: aStream main: anObject options: options.
+	session := transport session.
+	self keep: session during: [
+			session run: [ connectBlock cull: session remoteMain ].
+			transport run ]
 ]
 
 { #category : 'accessing' }

@@ -34,6 +34,31 @@ CapnWeb class >> batch: aUrl options: aCwOptions do: aBlock [
 	^ (CwBatchRequest to: aUrl options: aCwOptions) valueOf: aBlock
 ]
 
+{ #category : 'connecting' }
+CapnWeb class >> connect: aUrl [
+	"Open a WebSocket, and answer the main object of the server. Release it to close the connection.
+
+		api := CapnWeb connect: 'ws://localhost:8080/api'.
+		(api call: 'square' with: 7) wait.
+		api release"
+
+	^ self connect: aUrl main: nil options: CwOptions new
+]
+
+{ #category : 'connecting' }
+CapnWeb class >> connect: aUrl do: aBlock [
+	"Run aBlock with the main object of the server, and close the connection at the end. Answer the value of aBlock, as `batch:do:` does."
+
+	^ (self connect: aUrl) releaseAfter: [ :api | CwResultReader resultsIn: (aBlock value: api) ]
+]
+
+{ #category : 'connecting' }
+CapnWeb class >> connect: aUrl main: anObject options: aCwOptions [
+	"The server can call anObject, if it is not nil."
+
+	^ (CwWebSocketTransport connectTo: aUrl main: anObject options: aCwOptions) session remoteMain
+]
+
 { #category : 'values' }
 CapnWeb class >> deserialize: aString [
 	"Answer the value for which aString stands."
