@@ -689,6 +689,7 @@ export const scenarios = [
     over: socket,
     ends: true,
     steps: [
+      ["call", "first", "api.square", 1], ["wait", "first"],
       ["defer", "later", { $dup: "api" }, 60], ["call", "a", "later.echo", { $counter: 1, log: "a" }], ["onBroken", "api", "broken"], ["drop"], ["heard", "broken", 1], ["wait", "a"],
       ["heard", "a", 1], ["set", "given", { $stub: { $counter: 1, log: "b" } }], ["set", "b", { $mapped: ["later.settings", "each", { $call: ["given.increment", 1] }] }], ["wait", "b"], ["release", "b", "given"], ["heard", "b", 1],
     ],

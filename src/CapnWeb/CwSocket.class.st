@@ -3,7 +3,12 @@ I am the socket of a WebSocket. Zinc opens a connection with a plain socket, and
 
 	CwSocket takeOver: stream socket
 
-I differ from my superclass in how I send. A plain socket asks the system whether there is room, and sends only after it said yes. On macOS the system can go on to say no when all bytes have left long ago, so that a long message never ends. I send without asking. If nothing went out, I try again after a signal, or after a few milliseconds.
+I have no slots of my own, because a socket could not become one of mine then.
+
+One process reads from me, and another one writes at the same time. A plain socket is not made for that, and long messages in both directions can stop half way for good. I differ from it in how I send:
+
+- A plain socket asks the system whether there is room, and sends only after it said yes. On macOS the system can go on to say no when all bytes have left long ago. I send without asking. If nothing went out, I try again after a signal, or after a few milliseconds.
+- On Linux the virtual machine waits for one thing at a time. A send that finds no room makes it forget that somebody waits for data, and then the reader sleeps although the data is there. So before each new try I look for data, which makes the virtual machine wait for it again, and wake the reader if there is some.
 "
 Class {
 	#name : 'CwSocket',
@@ -49,7 +54,8 @@ CwSocket >> sendSomeData: aStringOrByteArray startIndex: startIndex count: count
 			        count: count.
 		sent = 0 ] whileTrue: [
 			Time millisecondClockValue > end ifTrue: [ ConnectionTimedOut signal: 'Cannot send data' ].
-			writeSemaphore waitTimeoutMilliseconds: 5 ].
+			writeSemaphore waitTimeoutMilliseconds: 5.
+			self wakeReader ].
 	^ sent
 ]
 
@@ -58,4 +64,11 @@ CwSocket >> waitForSendDoneFor: aTimeoutInSeconds [
 	"Who sends waits as long as it must."
 
 	^ true
+]
+
+{ #category : 'waiting' }
+CwSocket >> wakeReader [
+	"A send that found no room took the place of the reader in the virtual machine. If there is no data, the question alone puts the reader back."
+
+	self dataAvailable ifTrue: [ readSemaphore ifNotNil: [ :semaphoreOfReader | semaphoreOfReader signal ] ]
 ]

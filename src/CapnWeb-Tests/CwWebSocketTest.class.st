@@ -74,14 +74,16 @@ CwWebSocketTest >> testAttacks [
 
 { #category : 'tests' }
 CwWebSocketTest >> testBuffersOfTheSocket [
-	"The system may give twice as much, but not megabytes, and not the four digits of Zinc."
+	"Each side prepares its socket before it reads, so both are ready after one call.
+	The system may give twice as much, but not megabytes, and not the four digits of Zinc."
 
 	| socket |
+	self assert: (self wait: (api call: 'square' with: 3)) equals: 9.
 	{
 		client.
 		server } do: [ :session |
 			socket := ((session instVarNamed: 'transport') instVarNamed: 'stream') socket.
-			self waitUntil: [ socket class = CwSocket ].
+			self assert: socket class equals: CwSocket.
 			#( 'SO_SNDBUF' 'SO_RCVBUF' ) do: [ :option |
 				self assert: ((socket getOption: option) second between: 128 * 1024 and: 512 * 1024) ] ]
 ]
@@ -237,9 +239,10 @@ CwWebSocketTest >> testServerCallsFirst [
 
 { #category : 'tests' }
 CwWebSocketTest >> testServerStops [
+	"The server forgets the session when the connection has ended, and the client may know that before."
 
 	delegate close.
-	self waitUntil: [ client isOpen not ].
+	self waitUntil: [ client isOpen not and: [ delegate sessions isEmpty ] ].
 	self deny: client isOpen.
 	self assertEmpty: delegate sessions
 ]
