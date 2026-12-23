@@ -56,7 +56,7 @@ CwSettingCopier >> visitDictionary: aDictionary [
 
 	| result |
 	copier countSize: CwHolding sizeOfDictionary.
-	result := OrderedDictionary new.
+	result := CwRecord new.
 	aDictionary associations do: [ :each | result at: (copier keyOf: each) put: (self visit: each value as: 'a setting') ].
 	^ result
 ]

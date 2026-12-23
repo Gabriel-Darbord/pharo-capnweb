@@ -1,7 +1,7 @@
 "
 I am a `Map` of JavaScript: keys of any type, in the order in which they were added.
 
-A plain object of JavaScript has only strings as keys, and is an `OrderedDictionary` in Pharo. Use me for other keys.
+A plain object of JavaScript has only strings as keys, and is a `CwRecord` in Pharo, an `OrderedDictionary`. Use me for other keys.
 
 	CwMap new
 		at: 1 put: 'one';
@@ -75,7 +75,7 @@ CwMap >> asDictionary [
 	"A dictionary of Pharo compares its keys with `=`. Of two equal keys, the last one wins."
 
 	| dictionary |
-	dictionary := OrderedDictionary new.
+	dictionary := CwRecord new.
 	self keysAndValuesDo: [ :key :value | dictionary at: key put: value ].
 	^ dictionary
 ]

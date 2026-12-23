@@ -24,7 +24,7 @@ CapnWeb deserialize: '[[1,"two",null]]'.       "#(1 'two' nil)"
 | `Uint8Array` | `ByteArray` | the same |
 | `ArrayBuffer`, `DataView`, the other typed arrays | `CwTypedArray` | the same |
 | array | `Array` | any `SequenceableCollection`, such as an `OrderedCollection` or an `Interval` |
-| plain object | `OrderedDictionary` with strings as keys | any `Dictionary` whose keys are strings or symbols |
+| plain object | `CwRecord`, an `OrderedDictionary` with strings as keys | any `Dictionary` whose keys are strings or symbols |
 | `Set` | `CwSet` | `CwSet` or `Set` |
 | `Map` | `CwMap` | `CwMap` |
 | `Error` and its subclasses | `CwError` | `CwError`, see [errors](objects.md#errors) |
@@ -49,6 +49,7 @@ CapnWeb deserialize: '[[1,"two",null]]'.       "#(1 'two' nil)"
 - **A set that arrives is a `CwSet`.** A `Set` of Pharo would merge two arrays with equal elements, which are two elements in JavaScript. `asSet` converts it.
 - **A `CwMap` compares its keys as JavaScript does.** A text is compared by its characters and a number by its value, but an array, a date or another object only by identity. `5` and `5n` are two keys. So `at:` with another array finds nothing. `asDictionary` answers a dictionary of Pharo, where equal keys are one. `includes:` of a `CwSet` compares in the same way.
 - **A URL keeps its exact text.** `ZnUrl` would decode it and write it in another way. `asZnUrl` converts it.
+- **An object that arrives is a `CwRecord`.** It is an `OrderedDictionary`, and equal to any other one with the same entries. Only the hash of its keys is another one, see [security](security.md#keys-with-the-same-hash).
 - **Names of JavaScript, such as `constructor`, are plain keys in a dictionary.** The JavaScript library drops them, because they are dangerous there.
 
 ## What cannot be sent

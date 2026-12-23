@@ -51,7 +51,7 @@ The check runs:
 
 ## Hostile peers
 
-`CwAttack` is a list of attacks, with the answer that each must get: names of inherited methods, paths into variables, numbers that do not exist, wrong counts, deep nesting, endless streams. After each one, another session must still work. `CwRandomTest` sends random messages, valid ones and damaged ones, and checks that no session, process or object is left.
+`CwAttack` is a list of attacks, with the answer that each must get: names of inherited methods, paths into variables, numbers that do not exist, wrong counts, keys with the same hash, deep nesting, endless streams. After each one, another session must still work. `CwRandomTest` sends random messages, valid ones and damaged ones, and checks that no session, process or object is left.
 
 ## Move to a newer version of the reference
 

@@ -445,8 +445,8 @@ CwSession >> importStub: anInteger [
 CwSession >> initialize [
 
 	super initialize.
-	exports := Dictionary new.
-	imports := Dictionary new.
+	exports := CwIdTable new.
+	imports := CwIdTable new.
 	pumps := OrderedCollection new.
 	nextExportId := -1.
 	nextPushId := 1.

@@ -127,7 +127,7 @@ CwError >> printOn: aStream [
 CwError >> properties [
 	"Answer the other fields of the error, such as `cause` or `code`, by name."
 
-	^ properties ifNil: [ properties := OrderedDictionary new ]
+	^ properties ifNil: [ properties := CwRecord new ]
 ]
 
 { #category : 'accessing' }

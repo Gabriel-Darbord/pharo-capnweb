@@ -73,6 +73,15 @@ CwAttack class >> end: aString with: aCollection expect: aRegexString [
 		  yourself
 ]
 
+{ #category : 'accessing' }
+CwAttack class >> keysThatCollide: anInteger [
+	"Answer 2^anInteger strings with the same hash in Pharo. The two blocks change the hash in the same way, so they can take each other's place anywhere in a string."
+
+	^ (0 to: (1 bitShift: anInteger) - 1) collect: [ :number |
+			  String streamContents: [ :out |
+				  1 to: anInteger do: [ :index | out nextPutAll: (#( 'eilbcn' 'spvbeu' ) at: (number bitAt: index) + 1) ] ] ]
+]
+
 { #category : 'attacks' }
 CwAttack class >> mapWith: aString expect: aRegexString [
 	"The captures and instructions of aString give an error, or something harmless, and the session goes on."
@@ -86,13 +95,21 @@ CwAttack class >> mapWith: aString expect: aRegexString [
 		  expect: aRegexString
 ]
 
+{ #category : 'accessing' }
+CwAttack class >> numbersThatCollide: anInteger [
+	"Answer so many numbers of objects with the same hash in Pharo, which looks at 28 bits only."
+
+	^ (1 to: anInteger) collect: [ :each | (each bitShift: 28) negated ]
+]
+
 { #category : 'attacks' }
 CwAttack class >> onCounts [
 	"A few bytes in a text may need much more memory, or much work, when they are read."
 
-	| keys ones |
+	| keys ones twins |
 	keys := ',' join: ((1 to: 11000) collect: [ :each | '"k' , each printString , '":1' ]).
 	ones := ',' join: (Array new: 9000 withAll: '1').
+	twins := ',' join: ((self keysThatCollide: 9) collect: [ :each | '"' , each , '":1' ]).
 	^ {
 		  (self echo: '{}' times: 5000 expect: 'bytes wait in memory').
 		  (self echo: '[[]]' times: 10500 expect: 'too much work').
@@ -104,6 +121,12 @@ CwAttack class >> onCounts [
 			   times: 3
 			   expect: 'bytes wait in memory|too much work').
 		  (self end: 'many keys' with: { ('["push",{1}]' format: { ('{' , keys , '}') }) } expect: 'too much work').
+		  (self
+			   answer: 'keys that collide'
+			   with: {
+					   ('["push",["pipeline",0,["echo"],[{1}]]]' format: { ('{' , twins , '}') }).
+					   '["pull",1]' }
+			   expect: '"(spvbeu)+"').
 		  (self end: 'a long wrong message' with: { ('["what",[{1}]]' format: { ones }) } expect: 'bad RPC message') }
 ]
 
@@ -159,6 +182,13 @@ CwAttack class >> onMaps [
 			   with: {
 					   ('["push",["pipeline",0,["echo"],[[[{1}]]]]]' format: { (',' join: (Array new: 1000 withAll: '1')) }).
 					   ('["push",["remap",1,[],[],["{1}"]]]' format: { (String new: 10000 withAll: $a) }).
+					   '["pull",2]' }
+			   expect: 'too much work').
+		  (self
+			   end: 'long name for each element'
+			   with: {
+					   ('["push",["pipeline",0,["echo"],[[[{1}]]]]]' format: { (',' join: (Array new: 100 withAll: '{}')) }).
+					   ('["push",["remap",1,[],[],[["pipeline",0,["{1}"]]]]]' format: { (String new: 10000 withAll: $a) }).
 					   '["pull",2]' }
 			   expect: 'too much work') }
 ]

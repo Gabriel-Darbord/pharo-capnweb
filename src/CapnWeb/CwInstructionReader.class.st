@@ -73,7 +73,7 @@ CwInstructionReader >> visitDictionary: aDictionary [
 
 	| result putter |
 	importer holding add: CwHolding sizeOfDictionary.
-	result := OrderedDictionary new.
+	result := CwRecord new.
 	putter := [ :key :value | result at: key put: value ].
 	aDictionary keysAndValuesDo: [ :name :value |
 			| key |

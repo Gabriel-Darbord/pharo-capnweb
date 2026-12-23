@@ -80,7 +80,7 @@ CwRequest >> initialize [
 
 	super initialize.
 	method := 'GET'.
-	options := OrderedDictionary new
+	options := CwRecord new
 ]
 
 { #category : 'accessing' }

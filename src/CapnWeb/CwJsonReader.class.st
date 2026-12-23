@@ -3,7 +3,7 @@ I read JSON text as RFC 8259 and JavaScript define it, and I refuse everything e
 
 	CwJsonReader parse: '{""a"":[1,2.5,null]}'
 
-An object becomes an `OrderedDictionary`, an array an `Array`, null becomes nil. A number becomes what `JSON.parse` makes of it, the nearest double. If that double is a safe integer (at most 2^53 - 1 in absolute value) I answer an `Integer`, otherwise a `Float`.
+An object becomes a `CwRecord`, which is an `OrderedDictionary`, an array an `Array`, null becomes nil. A number becomes what `JSON.parse` makes of it, the nearest double. If that double is a safe integer (at most 2^53 - 1 in absolute value) I answer an `Integer`, otherwise a `Float`.
 
 A short text can stand for much more memory: `{}` takes two characters, and an empty dictionary more than a hundred times as much. So with `parse:limits:` I count while I read, and stop at the first value that is too much. `steps` is my work, one step for each value and each key. `size` is about how many bytes my result takes. At `pause` I let the other processes run.
 
@@ -257,7 +257,7 @@ CwJsonReader >> readObject [
 
 	| object key |
 	self spend: 0 size: CwHolding sizeOfDictionary.
-	object := OrderedDictionary new.
+	object := CwRecord new.
 	self readItemsUntil: $} do: [
 			self peekCode = 34 ifFalse: [ self fail: 'a key was expected' ].
 			key := self readString.

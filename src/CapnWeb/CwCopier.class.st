@@ -3,7 +3,7 @@ I copy a value of the application into a `CwPayload`, and refuse what cannot be 
 
 	(CwPayload copying: { 1. #two -> 3 }) value ""an error: an Association cannot be sent""
 
-The copy has fewer kinds of values than the original: every sequence is an `Array`, every dictionary an `OrderedDictionary` with strings as keys, every set a `CwSet`, every exception a `CwError`. An object with exposed methods and a block are a `CwStub`.
+The copy has fewer kinds of values than the original: every sequence is an `Array`, every dictionary a `CwRecord` with strings as keys, every set a `CwSet`, every exception a `CwError`. An object with exposed methods and a block are a `CwStub`.
 
 A stub in the value stays with the application, and the copy holds a reference of its own. So it is for the value of a property, which can be read again. It is different for the answer of a call: a stub that is answered goes to the caller for good. Only if it came in the `arguments` of the same call it is copied, because these are released at the end of the call.
 
@@ -206,7 +206,7 @@ CwCopier >> visitDictionary: aDictionary [
 
 	| result putter |
 	self countSize: CwHolding sizeOfDictionary.
-	result := OrderedDictionary new.
+	result := CwRecord new.
 	putter := [ :key :value | result at: key put: value ].
 	aDictionary associations do: [ :each |
 			| key |

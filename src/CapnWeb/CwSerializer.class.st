@@ -137,7 +137,7 @@ CwSerializer >> visitDate: aDateAndTime [
 CwSerializer >> visitDictionary: aDictionary [
 
 	| result |
-	result := OrderedDictionary new.
+	result := CwRecord new.
 	aDictionary associations do: [ :each | result at: each key put: (self visit: each value as: each key) ].
 	^ result
 ]
@@ -149,7 +149,7 @@ CwSerializer >> visitException: aCwError [
 	| replacement error properties |
 	replacement := exporter errorToSend: aCwError.
 	error := replacement ifNil: [ aCwError ] ifNotNil: [ (CwErrorCopier new copy: replacement) value ].
-	properties := OrderedDictionary new.
+	properties := CwRecord new.
 	error properties keysAndValuesDo: [ :key :value | properties at: key put: (self visit: value as: key) ].
 	^ Array streamContents: [ :out |
 			  | stack |
@@ -264,7 +264,7 @@ CwSerializer >> visitRegExp: aCwRegExp [
 CwSerializer >> visitRequest: aCwRequest [
 
 	| settings |
-	settings := OrderedDictionary new.
+	settings := CwRecord new.
 	aCwRequest method = 'GET' ifFalse: [ settings at: 'method' put: aCwRequest method asString ].
 	aCwRequest headers isEmpty ifFalse: [ settings at: 'headers' put: aCwRequest headers pairs ].
 	aCwRequest body ifNotNil: [ :body |

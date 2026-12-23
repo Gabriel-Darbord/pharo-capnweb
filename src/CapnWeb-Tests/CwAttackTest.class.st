@@ -174,6 +174,24 @@ CwAttackTest >> testErrorsOfTheOtherSideThatNobodyReleases [
 ]
 
 { #category : 'tests' }
+CwAttackTest >> testKeysThatCollideWithTheDefaultLimits [
+	"With the hash of Pharo, one such object would hold up all sessions for many seconds. The instructions of the `map:` look for its last key again and again."
+
+	| peer keys object instructions |
+	peer := self limited: [ :limits |  ] to: CwVault new.
+	keys := CwAttack keysThatCollide: 14.
+	object := '{' , (',' join: (keys collect: [ :each | '"' , each , '":1' ])) , '}'.
+	instructions := ',' join: (Array new: 2000 withAll: '["pipeline",0,["' , keys last , '"]]').
+	clientTransport send: '["push",["pipeline",0,["echo"],[[[' , object , ']]]]]'.
+	clientTransport send: '["push",["remap",1,[],[],[' , instructions , ']]]'.
+	clientTransport send: '["pull",2]'.
+	clientTransport send: '["pull",1]'.
+	self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: '["resolve",1,' ] ].
+	self assert: (peer texts anySatisfy: [ :each | each beginsWith: '["resolve",2,' ]).
+	self assert: server isOpen
+]
+
+{ #category : 'tests' }
 CwAttackTest >> testLimitsOfOneSession [
 
 	{
@@ -259,6 +277,20 @@ CwAttackTest >> testNestingThatIsAllowed [
 	value := 1.
 	250 timesRepeat: [ value := { value } ].
 	self assert: (self wait: (api value: value)) equals: 'here'.
+	self assert: server isOpen
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testNumbersThatCollideWithTheDefaultLimits [
+	"The objects of the peer may have any negative number, and it may name them again."
+
+	| peer objects |
+	peer := self limited: [ :limits |  ] to: [ :all | all size ].
+	objects := ',' join: ((CwAttack numbersThatCollide: 9000) collect: [ :each | '["export",{1}]' format: { each } ]).
+	10 timesRepeat: [ clientTransport send: ('["push",["pipeline",0,[],[[[{1}]]]]]' format: { objects }) ].
+	clientTransport send: '["pull",10]'.
+	self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: '["resolve",10,' ] ].
+	self assert: peer texts last equals: '["resolve",10,9000]'.
 	self assert: server isOpen
 ]
 

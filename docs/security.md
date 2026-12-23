@@ -68,6 +68,12 @@ Only one limit is not for the peer alone. If this side makes more calls than `ma
 
 The limits are for one session. The number of sessions is limited by the server of Zinc, see [sessions](sessions.md#the-server).
 
+## Keys with the same hash
+
+The hash of a string in Pharo is no secret, and is easy to compute backwards. So a peer can send thousands of keys that all want the same place in a dictionary, and then each access compares its key with all the others. The same is true for numbers. So the library keeps the names in an object, and the numbers of the protocol, in tables with a hash of their own. It uses a number that is chosen at random when the image starts.
+
+An object of the peer stays such a table (`CwRecord`) in your methods, also after `copy`, `collect:` and `select:`. A `Dictionary` or a `Set` that you fill yourself is one of Pharo. If a peer that you do not trust chooses its keys, limit how many you put into it, or use a `CwRecord`.
+
 ## Pages of other sites
 
 A browser lets any page of the web send requests to any address that the browser can reach, also to `localhost`. So `CwServerDelegate` compares the `Origin` that the browser sends with the address of the request, and refuses other sites with status 403. `allowOrigin: 'https://example.org'` adds a site, and `allowAnyOrigin` turns the check off. A program that is no browser sends no `Origin`, and is not refused: this check protects the user of a browser. It is no login.

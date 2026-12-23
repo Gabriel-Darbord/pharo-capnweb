@@ -81,8 +81,13 @@ CwPathReader >> value [
 
 { #category : 'visiting' }
 CwPathReader >> visitDictionary: aDictionary [
+	"The instructions of a `map:` can follow the same path again and again, so a long name has its price."
 
-	self step: [ :name | aDictionary at: name asString ifAbsent: [ CwUndefined default ] ]
+	self step: [ :name |
+			| key |
+			key := name asString.
+			CwTurn executor spend: key size // 16.
+			aDictionary at: key ifAbsent: [ CwUndefined default ] ]
 ]
 
 { #category : 'visiting' }
