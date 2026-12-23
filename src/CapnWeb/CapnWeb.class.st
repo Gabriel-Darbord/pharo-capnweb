@@ -1,6 +1,25 @@
 "
 I am where to start with Cap'n Web, on my class side.
 
+Start a server of this image, and call it. `CwExample` has more to try.
+
+	server := CwExample startOn: 8080.
+
+	""Several calls in one HTTP request""
+	CapnWeb batch: 'http://localhost:8080/api' do: [ :api |
+		(api call: 'getUser' with: 1) / 'profile' / 'name' ].
+
+	""A WebSocket that stays open""
+	api := CapnWeb connect: 'ws://localhost:8080/api'.
+	counter := api call: 'makeCounter'.
+	(counter call: 'increment' with: 5) wait.
+	counter release.
+	api release.
+
+	server stop
+
+`wait` gives the result of a call. A result that you only pass to another call needs no `wait`: see `CwPromise`. To offer an object of yours, see `CwInterface` and `CwServerDelegate`.
+
 A value can be written and read without any session:
 
 	CapnWeb serialize: { 1. 'two'. nil }.

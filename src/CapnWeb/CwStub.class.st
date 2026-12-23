@@ -5,7 +5,11 @@ I stand for an object that is somewhere else, most often on the other side of a 
 	(api call: 'square' with: 7) wait.
 	((api call: 'getUser' with: 42) / 'profile' / 'name') wait.
 
-`call:` and its friends answer a `CwPromise` at once. `/` takes a property of what I stand for, by its name, or an element of an array, by its index from 0. A function of JavaScript is called with `value`, `value:` and so on.
+`call:` and its friends answer a `CwPromise` at once. `/` takes a property of what I stand for, by its name, or an element of an array, by its index from 0. A function of JavaScript is called with `value`, `value:` and so on. `map:` runs a block for each element of an array over there, so that a list and a call for each of its elements still take one round trip.
+
+	ids map: [ :id | (api call: 'getUser' with: id) / 'name' ]
+
+I look like the call that I make on purpose: `getUser: 42` cannot be sent to me. A selector of Pharo does not say which name it means in JavaScript, and a message that Pharo itself sends to every object, such as `printString`, must never go over the network.
 
 I hold the object over there until I am released, or until the session ends. Pharo does not see when nobody needs me any more, so say it:
 
