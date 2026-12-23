@@ -120,7 +120,7 @@ CwDeferred >> then: aBlock [
 	^ result
 ]
 
-{ #category : 'accessing' }
+{ #category : 'evaluating' }
 CwDeferred >> value [
 	"Answer the result, or the error."
 

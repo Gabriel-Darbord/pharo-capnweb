@@ -42,7 +42,7 @@ CwPathReader >> path [
 	^ path
 ]
 
-{ #category : 'visiting' }
+{ #category : 'private' }
 CwPathReader >> refuse: anObject [
 
 	self step: [ :name | CwUndefined default ]
@@ -73,7 +73,7 @@ CwPathReader >> stub [
 	^ stub
 ]
 
-{ #category : 'accessing' }
+{ #category : 'evaluating' }
 CwPathReader >> value [
 
 	^ value

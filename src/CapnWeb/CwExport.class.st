@@ -30,13 +30,13 @@ CwExport class >> hook: aCwHook [
 		  yourself
 ]
 
-{ #category : 'accessing' }
+{ #category : 'updating' }
 CwExport >> bePulled [
 
 	isPulled := true
 ]
 
-{ #category : 'accessing' }
+{ #category : 'updating' }
 CwExport >> beReleasedWhenSent [
 
 	isReleasedWhenSent := true

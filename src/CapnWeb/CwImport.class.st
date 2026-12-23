@@ -34,14 +34,14 @@ CwImport class >> session: aCwSession id: anInteger [
 		  yourself
 ]
 
-{ #category : 'accessing' }
+{ #category : 'updating' }
 CwImport >> bePromise [
 	"I am the result of a call. It comes only if I ask for it."
 
 	isPromise := true
 ]
 
-{ #category : 'accessing' }
+{ #category : 'updating' }
 CwImport >> bePulled [
 	"The other side sends my result on its own."
 

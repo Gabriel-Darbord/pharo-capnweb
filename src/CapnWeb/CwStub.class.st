@@ -188,20 +188,20 @@ CwStub >> releaseAfter: aBlock [
 	^ [ aBlock cull: self ] ensure: [ self release ]
 ]
 
-{ #category : 'calling' }
+{ #category : 'evaluating' }
 CwStub >> value [
 	"Call me as a function without arguments."
 
 	^ self valueWithArguments: #(  )
 ]
 
-{ #category : 'calling' }
+{ #category : 'evaluating' }
 CwStub >> value: anObject [
 
 	^ self valueWithArguments: { anObject }
 ]
 
-{ #category : 'calling' }
+{ #category : 'evaluating' }
 CwStub >> value: anObject value: anotherObject [
 
 	^ self valueWithArguments: {
@@ -209,7 +209,7 @@ CwStub >> value: anObject value: anotherObject [
 			  anotherObject }
 ]
 
-{ #category : 'calling' }
+{ #category : 'evaluating' }
 CwStub >> value: firstObject value: secondObject value: thirdObject [
 
 	^ self valueWithArguments: {
@@ -218,7 +218,7 @@ CwStub >> value: firstObject value: secondObject value: thirdObject [
 			  thirdObject }
 ]
 
-{ #category : 'calling' }
+{ #category : 'evaluating' }
 CwStub >> valueWithArguments: anArray [
 	"Call me as a function."
 

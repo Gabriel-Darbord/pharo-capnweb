@@ -74,7 +74,7 @@ CwPassingTest >> testObjectThatComesTwice [
 CwPassingTest >> testPromisesThroughAProgramInTheMiddle [
 	"A promise may come from the caller, from the program behind, or from one more session. The program in the middle gives its own reference back while the promise still waits, and this is no failure of the promise."
 
-	| pair near middle other resolver result made |
+	| pair near middle resolver result made |
 	pair := CwMemoryTransport pair.
 	near := CwSession on: pair first main: nil options: CwOptions new.
 	middle := CwSession on: pair second main: api dup options: CwOptions new.

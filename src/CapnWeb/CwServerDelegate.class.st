@@ -114,6 +114,16 @@ CwServerDelegate >> initialize [
 	connectBlock := [ :client |  ]
 ]
 
+{ #category : 'testing' }
+CwServerDelegate >> isForm: aZnRequest [
+	"Zinc has already taken a form apart, so that its text is lost. `curl` sends one unless it is told another type."
+
+	^ aZnRequest hasEntity and: [
+			  {
+				  ZnMimeType applicationFormUrlEncoded.
+				  ZnMimeType multiPartFormData } anySatisfy: [ :each | aZnRequest entity contentType matches: each ] ]
+]
+
 { #category : 'private' }
 CwServerDelegate >> keep: aCwSession during: aBlock [
 	"aCwSession is one of mine as long as aBlock runs, and is over afterwards, whatever happens."
@@ -164,7 +174,9 @@ CwServerDelegate >> refuse: anInteger because: aString [
 { #category : 'handling' }
 CwServerDelegate >> responseFor: aZnRequest [
 
-	aZnRequest method = #POST ifTrue: [ ^ self answerBatch: aZnRequest ].
+	aZnRequest method = #POST ifTrue: [
+			(self isForm: aZnRequest) ifTrue: [ ^ self refuse: 415 because: 'The body must be text, not a form.' ].
+			^ self answerBatch: aZnRequest ].
 	(ZnWebSocketDelegate new isValidWebSocketRequest: aZnRequest) ifTrue: [ ^ self openWebSocket: aZnRequest ].
 	^ self refuse: 405 because: 'This endpoint only accepts POST requests.'
 ]

@@ -39,7 +39,7 @@ CwWritableStreamTest >> serveWriter: aBlock [
 					 nil ] ])
 ]
 
-{ #category : 'tests' }
+{ #category : 'running' }
 CwWritableStreamTest >> setUp [
 
 	super setUp.

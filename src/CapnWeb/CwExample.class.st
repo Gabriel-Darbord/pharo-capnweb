@@ -80,7 +80,7 @@ CwExample class >> page [
 <meta charset="utf-8">
 <title>Pharo calls</title>
 <h1 id="name"></h1>
-<p id="friend"></p>
+<p id="friends"></p>
 <p id="count"></p>
 <script type="module">
 import { newHttpBatchRpcSession, newWebSocketRpcSession }
@@ -88,12 +88,13 @@ import { newHttpBatchRpcSession, newWebSocketRpcSession }
 
 const show = (id, text) => document.getElementById(id).textContent = text;
 
-// Two calls, the second one with a result of the first: one HTTP request.
+// Each call needs a result of the one before, and still there is one HTTP request.
 const batch = newHttpBatchRpcSession("/api");
 const ada = batch.getUser(1);
-const friend = batch.getUser(ada.friends[0]);
-show("name", await ada.profile.name);
-show("friend", `knows ${await friend.profile.name}`);
+const friends = ada.friends.map(id => batch.getUser(id).profile.name);
+const [name, names] = await Promise.all([ada.profile.name, friends]);
+show("name", name);
+show("friends", `knows ${names.join(" and ")}`);
 
 // Pharo calls a function of this page.
 const api = newWebSocketRpcSession(`ws://${location.host}/api`);

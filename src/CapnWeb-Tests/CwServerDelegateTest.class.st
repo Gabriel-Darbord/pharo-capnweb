@@ -106,6 +106,28 @@ CwServerDelegateTest >> testMainObjectForEachRequest [
 ]
 
 { #category : 'tests' }
+CwServerDelegateTest >> testNoForm [
+
+	| forms |
+	forms := {
+		         (ZnApplicationFormUrlEncodedEntity new
+			          at: 'a' put: 'b';
+			          yourself).
+		         (ZnMultiPartFormDataEntity new
+			          addPart: (ZnMimePart fieldName: 'a' value: 'b');
+			          yourself) }.
+	forms do: [ :form |
+			| http |
+			http := ZnClient new
+				        url: self url;
+				        entity: form;
+				        beOneShot;
+				        yourself.
+			http post.
+			self assert: http response code equals: 415 ]
+]
+
+{ #category : 'tests' }
 CwServerDelegateTest >> testOnlyPost [
 
 	| http |

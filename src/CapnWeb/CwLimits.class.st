@@ -75,7 +75,7 @@ CwLimits >> callTimeout: aDurationOrNil [
 	callTimeout := aDurationOrNil
 ]
 
-{ #category : 'accessing' }
+{ #category : 'initialization' }
 CwLimits >> initialize [
 
 	super initialize.

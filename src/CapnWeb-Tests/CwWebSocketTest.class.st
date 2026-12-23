@@ -9,7 +9,7 @@ Class {
 	#tag : 'WebSocket'
 }
 
-{ #category : 'tests' }
+{ #category : 'running' }
 CwWebSocketTest >> connectTo: anObject options: aCwOptions [
 
 	super connectTo: anObject options: aCwOptions.
@@ -19,14 +19,14 @@ CwWebSocketTest >> connectTo: anObject options: aCwOptions [
 	api := client remoteMain
 ]
 
-{ #category : 'tests' }
+{ #category : 'running' }
 CwWebSocketTest >> disconnect [
 
 	client ifNotNil: [ client close ].
 	super disconnect
 ]
 
-{ #category : 'tests' }
+{ #category : 'testing' }
 CwWebSocketTest >> isIdle [
 
 	^ client isIdle and: [ server isIdle and: [ super isIdle and: [ self processes isEmpty ] ] ]

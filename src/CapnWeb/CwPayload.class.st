@@ -222,7 +222,7 @@ CwPayload >> undoTo: aMark [
 	[ promises size > aMark value ] whileTrue: [ promises removeLast ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'evaluating' }
 CwPayload >> value [
 
 	^ value

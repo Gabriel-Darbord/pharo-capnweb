@@ -19,7 +19,7 @@ CwLocalStubTest >> assertGone [
 	self assert: counter isGone
 ]
 
-{ #category : 'tests' }
+{ #category : 'running' }
 CwLocalStubTest >> setUp [
 
 	super setUp.

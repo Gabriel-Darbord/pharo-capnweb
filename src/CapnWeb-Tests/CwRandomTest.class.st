@@ -55,8 +55,8 @@ CwRandomTest >> patientOptions [
 { #category : 'running' }
 CwRandomTest >> setUp [
 
-	mistakes := OrderedCollection new.
-	super setUp
+	super setUp.
+	mistakes := OrderedCollection new
 ]
 
 { #category : 'tests' }

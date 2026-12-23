@@ -1,0 +1,67 @@
+# Security
+
+A peer is any program that can open a connection, so the library trusts nothing that it sends.
+
+## What a peer can reach
+
+**Only what a pragma exposes**, in the class of an object that you gave away. `CwInterface` collects these methods in tables before the first call. A name from the network is looked up there, as a string. It is never made into a selector, and there is no `perform:` with it.
+
+So a peer cannot reach:
+
+- a method without a pragma, also one that is inherited from `Object`, such as `class`, `perform:` or `instVarNamed:`;
+- a variable of an object, a class, or a global;
+- the compiler: no text that arrives is evaluated.
+
+A method that overrides an exposed one without a pragma hides it.
+
+The properties of a path are read only in dictionaries, in arrays by index, and in exposed objects by their exposed properties. All other names are `undefined`, and a call on them is an error.
+
+**An object is a permission.** Who gets a stub can use it, and pass it on. So give away an object that can do only what this peer may do. Check once, where the object is made, such as in `CwServerDelegate mainFrom:`.
+
+The numbers of a session mean nothing in another one. A peer cannot name an object of somebody else by guessing.
+
+## Errors
+
+A Pharo error that is not a `CwError` is "Internal error" for the peer. Its class, its message and its stack stay here. A `CwError` goes out with its message and properties, and without a stack. [Errors](objects.md#errors) says how to change this.
+
+The message for a value that cannot be sent names its class, and nothing of its content.
+
+## Limits
+
+`CwLimits` says how much a peer may ask for:
+
+```smalltalk
+(CwServerDelegate main: Calculator new)
+	options: (CwOptions new
+		limits: (CwLimits new maxMessageSize: 1024 * 1024; callTimeout: 10 seconds; yourself);
+		yourself)
+```
+
+| Limit | What it limits |
+| --- | --- |
+| `maxMessageSize` | the length of one message, in UTF-16 units |
+| `maxDepth` | how deep the values of a message are nested |
+| `maxBigIntDigits` | the characters of a bigint |
+| `maxReferences` | the entries in each table of a session: open calls and objects that are held |
+| `maxWaitingCalls` | the calls that came and are not finished |
+| `maxSteps` | the work that one message causes in the library itself, such as copies in a `map` |
+| `maxWaitingBytes` | the memory that a peer makes this side keep |
+| `callTimeout` | the time of one call, with the time in which it waits |
+| `batchTimeout` | the time of one HTTP request, with all its calls |
+| `maxSilence` | the time after which a silent WebSocket is asked whether somebody is there |
+
+The first three are those of the JavaScript library, with the same defaults and the same messages. The others are of this library. `CwLimits new` has the defaults.
+
+A message that is damaged or goes beyond a limit ends its session, and only that one. The peer gets an `abort` message with the reason. This includes numbers that do not exist, and wrong counts in `release`, which the JavaScript library partly ignores.
+
+`callTimeout` ends a call, but a method that catches every exception, or that calls a slow primitive, can take longer.
+
+The limits are for one session. The number of sessions is limited by the server of Zinc, see [sessions](sessions.md#the-server).
+
+## Pages of other sites
+
+A browser lets any page of the web send requests to any address that the browser can reach, also to `localhost`. So `CwServerDelegate` compares the `Origin` that the browser sends with the address of the request, and refuses other sites with status 403. `allowOrigin: 'https://example.org'` adds a site, and `allowAnyOrigin` turns the check off. A program that is no browser sends no `Origin`, and is not refused: this check protects the user of a browser. It is no login.
+
+A cookie is sent by the browser with every request, also with one that the user did not want. The check of the `Origin` is what makes a login by cookie safe here.
+
+The messages are not encrypted. Put a proxy with HTTPS in front of a server that others can reach, and use `wss:` addresses then.

@@ -21,7 +21,7 @@ CwFlowControllerTest >> assertWindowFrom: aNumber to: anotherNumber [
 	self assert: (share between: aNumber and: anotherNumber) description: [ 'The share is ' , share asFloat printString ]
 ]
 
-{ #category : 'tests' }
+{ #category : 'running' }
 CwFlowControllerTest >> setUp [
 
 	super setUp.
