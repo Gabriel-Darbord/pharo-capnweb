@@ -29,7 +29,7 @@ Class {
 
 { #category : 'errors' }
 CwOptions >> errorFrom: anException [
-	"An exposed method signalled anException. Answer the error for the caller. This runs while the stack of anException is still there."
+	"An exposed method signalled anException. Answer the error for the caller. This runs while the stack of anException is still there. The caller waits for an answer, so nothing that fails here may leave."
 
 	| error |
 	error := anException asCapnWebError.
@@ -38,10 +38,11 @@ CwOptions >> errorFrom: anException [
 		on: Error
 		do: [ :failure | CwTurn report: failure ].
 	revealErrors ifFalse: [ ^ error ].
-	^ (CwError name: anException class name asString message: (anException messageText ifNil: [ '' ]) asString)
-		  origin: anException;
-		  stack: (self stackOf: anException);
-		  yourself
+	^ [ self revealed: anException ]
+		  on: Error
+		  do: [ :failure |
+				  CwTurn report: failure.
+				  error ]
 ]
 
 { #category : 'errors' }
@@ -113,7 +114,17 @@ CwOptions >> revealErrors: aBoolean [
 ]
 
 { #category : 'private' }
+CwOptions >> revealed: anException [
+
+	^ (CwError name: anException class name asString message: (anException messageText ifNil: [ '' ]) asString)
+		  origin: anException;
+		  stack: (self stackOf: anException);
+		  yourself
+]
+
+{ #category : 'private' }
 CwOptions >> stackOf: anException [
 
-	^ String streamContents: [ :out | anException signalContext printStackTraceOn: out ]
+	^ String streamContents: [ :out |
+		  (anException signalContext stackOfSize: 100) do: [ :each | out print: each ] separatedBy: [ out lf ] ]
 ]

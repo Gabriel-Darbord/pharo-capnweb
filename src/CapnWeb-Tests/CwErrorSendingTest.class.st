@@ -81,6 +81,17 @@ CwErrorSendingTest >> testErrorOfTheBlockThatReplacesErrors [
 ]
 
 { #category : 'tests' }
+CwErrorSendingTest >> testErrorThatCannotBeDescribed [
+	"The caller gets an answer, also when the description of the error fails."
+
+	self connectTo: [ CwSpeechlessError signal ] options: (CwOptions new
+			 revealErrors: true;
+			 onInternalError: [ :each |  ];
+			 yourself).
+	self should: [ self wait: api value ] fail: 'Error' with: '^Internal error$'
+]
+
+{ #category : 'tests' }
 CwErrorSendingTest >> testNoStackByDefault [
 
 	| error |
