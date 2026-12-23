@@ -1,0 +1,12 @@
+{
+  "name": "capnweb-pharo-interop",
+  "description": "Checks of Cap'n Web for Pharo against the JavaScript library. Not needed to use the Pharo library.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "capnweb": "0.13.1",
+    "vitest": "3.2.7",
+    "ws": "8.21.1"
+  }
+}
