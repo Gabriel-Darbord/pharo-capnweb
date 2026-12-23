@@ -125,10 +125,14 @@ CwTurn class >> stop: aProcess [
 
 { #category : 'private' }
 CwTurn class >> suspend: aProcess [
-	"Answer whether aProcess is outside of a turn, and does not go on. Nothing may happen between the question and the suspension."
+	"Answer whether aProcess is outside of a turn, and does not go on. Nothing may happen between the question and the suspension. The list on which aProcess was waiting is only known here. If it is a semaphore for mutual exclusion, `terminate` would later signal it once too often."
 
 	^ [
 		  owner ~~ aProcess and: [
-				  aProcess isTerminated ifFalse: [ aProcess suspend ].
+				  aProcess isTerminated ifFalse: [
+						  | list |
+						  list := aProcess suspend.
+						  aProcess suspendedContext ifNotNil: [ :context |
+							  aProcess suspendedContext: (list handleProcessTerminationOfWaitingContext: context) ] ].
 				  true ] ] valueUnpreemptively
 ]

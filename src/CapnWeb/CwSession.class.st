@@ -607,7 +607,7 @@ CwSession >> receive: aString [
 		message := CwJsonReader parse: aString maxDepth: self limits maxJsonDepth.
 		CwTurn for: executor do: [ abortReason ifNil: [ self handle: message ofSize: aString size ] ] ]
 		on: Error
-		do: [ :error | self abort: error asCapnWebError ]
+		do: [ :error | self abort: (self errorFrom: error) ]
 ]
 
 { #category : 'receiving' }

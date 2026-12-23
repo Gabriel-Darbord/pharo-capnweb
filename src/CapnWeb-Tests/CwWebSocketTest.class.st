@@ -4,9 +4,6 @@ I test sessions over a real WebSocket on this machine. `client` and `server` are
 Class {
 	#name : 'CwWebSocketTest',
 	#superclass : 'CwServerTestCase',
-	#instVars : [
-		'sockets'
-	],
 	#category : 'CapnWeb-Tests-WebSocket',
 	#package : 'CapnWeb-Tests',
 	#tag : 'WebSocket'
@@ -26,8 +23,6 @@ CwWebSocketTest >> connectTo: anObject options: aCwOptions [
 CwWebSocketTest >> disconnect [
 
 	client ifNotNil: [ client close ].
-	sockets ifNotNil: [ sockets do: [ :each | each stream socket ifNotNil: [ :socket | socket destroy ] ] ].
-	self waitUntil: [ delegate isNil or: [ delegate sessions isEmpty ] ].
 	super disconnect
 ]
 
@@ -35,23 +30,6 @@ CwWebSocketTest >> disconnect [
 CwWebSocketTest >> isIdle [
 
 	^ client isIdle and: [ server isIdle and: [ super isIdle and: [ self processes isEmpty ] ] ]
-]
-
-{ #category : 'tests' }
-CwWebSocketTest >> openSocket [
-	"Answer a WebSocket that no session uses."
-
-	| socket |
-	socket := ZnWebSocket to: self webSocketUrl.
-	sockets := (sockets ifNil: [ #(  ) ]) copyWith: socket.
-	^ socket
-]
-
-{ #category : 'tests' }
-CwWebSocketTest >> processes [
-	"The processes of the library. None may be left behind."
-
-	^ Process allInstances select: [ :each | each isTerminated not and: [ each name asString beginsWith: 'Cap''n Web' ] ]
 ]
 
 { #category : 'tests' }
@@ -271,10 +249,4 @@ CwWebSocketTest >> testStreamsInBothDirections [
 	self assert: (self wait: result) upToEnd sum equals: 500000.
 	result release.
 	self assertNothingLeft
-]
-
-{ #category : 'tests' }
-CwWebSocketTest >> webSocketUrl [
-
-	^ 'ws' , (self url allButFirst: 4)
 ]

@@ -6,6 +6,22 @@ Class {
 	#tag : 'Sessions'
 }
 
+{ #category : 'running' }
+CwTurnTest >> assertExcludes: aMutex [
+	"Two processes must not be inside at the same time."
+
+	| isInside both |
+	isInside := both := false.
+	[
+		aMutex critical: [
+				isInside := true.
+				20 milliSeconds wait.
+				isInside := false ] ] fork.
+	self waitUntil: [ isInside ].
+	aMutex critical: [ both := isInside ].
+	self deny: both
+]
+
 { #category : 'helpers' }
 CwTurnTest >> executorWithTimeout: aDuration [
 
@@ -165,6 +181,38 @@ CwTurnTest >> testPromiseDo [
 
 	self assert: ((CwPromise do: [ 40 + 2 ]) wait: 1 second) equals: 42.
 	self should: [ (CwPromise do: [ CwError rangeError: 'too far' ]) wait: 1 second ] raise: CwError
+]
+
+{ #category : 'tests' }
+CwTurnTest >> testStoppedCallLeavesAMutexAlone [
+	"A call that waits for the mutex of an application is stopped. The mutex must not be open afterwards."
+
+	| mutex holder executor failure |
+	mutex := Mutex new.
+	holder := Semaphore new.
+	[ mutex critical: [ holder wait ] ] fork.
+	executor := self executorWithTimeout: 30 milliSeconds.
+	CwTurn
+		for: executor
+		do: [
+		executor perform: [ mutex critical: [ CwPayload empty ] ] then: [ :payload | self fail ] failing: [ :error | failure := error ] ].
+	self waitUntil: [ failure isNotNil and: [ executor isIdle ] ].
+	20 milliSeconds wait.
+	holder signal.
+	self assertExcludes: mutex
+]
+
+{ #category : 'tests' }
+CwTurnTest >> testStoppedCallThatWaitsForItsTurn [
+	"The same for the mutex of the library itself."
+
+	| process |
+	CwTurn do: [
+			process := [ CwTurn do: [ self fail ] ] forkAt: Processor activePriority + 1.
+			CwTurn stop: process.
+			self waitUntil: [ process isTerminated ] ].
+	self assert: process isTerminated.
+	self assertExcludes: (CwTurn instVarNamed: 'mutex')
 ]
 
 { #category : 'tests' }

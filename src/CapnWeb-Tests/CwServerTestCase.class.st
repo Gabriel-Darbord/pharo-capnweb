@@ -7,7 +7,8 @@ Class {
 	#instVars : [
 		'zinc',
 		'delegate',
-		'requests'
+		'requests',
+		'sockets'
 	],
 	#category : 'CapnWeb-Tests-Support',
 	#package : 'CapnWeb-Tests',
@@ -36,7 +37,9 @@ CwServerTestCase >> connectTo: anObject options: aCwOptions [
 { #category : 'running' }
 CwServerTestCase >> disconnect [
 
+	sockets ifNotNil: [ sockets do: [ :each | each stream socket ifNotNil: [ :socket | socket destroy ] ] ].
 	zinc ifNil: [ ^ self ].
+	self waitUntil: [ delegate sessions isEmpty ].
 	delegate close.
 	zinc stop
 ]
@@ -47,10 +50,27 @@ CwServerTestCase >> isIdle [
 	^ delegate sessions isEmpty
 ]
 
+{ #category : 'connecting' }
+CwServerTestCase >> openSocket [
+	"Answer a WebSocket that no session uses."
+
+	| socket |
+	socket := ZnWebSocket to: self webSocketUrl.
+	sockets := (sockets ifNil: [ #(  ) ]) copyWith: socket.
+	^ socket
+]
+
 { #category : 'accessing' }
 CwServerTestCase >> origin [
 
 	^ 'http://127.0.0.1:{1}' format: { zinc serverSocket localPort }
+]
+
+{ #category : 'connecting' }
+CwServerTestCase >> processes [
+	"The processes of the library. None may be left behind."
+
+	^ Process allInstances select: [ :each | each isTerminated not and: [ each name asString beginsWith: 'Cap''n Web' ] ]
 ]
 
 { #category : 'accessing' }
@@ -63,4 +83,10 @@ CwServerTestCase >> requestCount [
 CwServerTestCase >> url [
 
 	^ self origin , '/api'
+]
+
+{ #category : 'connecting' }
+CwServerTestCase >> webSocketUrl [
+
+	^ 'ws' , (self url allButFirst: 4)
 ]
