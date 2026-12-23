@@ -64,6 +64,13 @@ CwUrl >> isAbsolute [
 		  text first isLetter and: [ (text first: colon - 1) allSatisfy: [ :each | each isAlphaNumeric or: [ '+-.' includes: each ] ] ] ]
 ]
 
+{ #category : 'copying' }
+CwUrl >> postCopy [
+
+	super postCopy.
+	text := text copy
+]
+
 { #category : 'printing' }
 CwUrl >> printOn: aStream [
 

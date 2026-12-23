@@ -42,17 +42,21 @@ The message for a value that cannot be sent names its class, and nothing of its 
 | `maxMessageSize` | the length of one message, in UTF-16 units |
 | `maxDepth` | how deep the values of a message are nested |
 | `maxBigIntDigits` | the characters of a bigint |
-| `maxReferences` | the entries in each table of a session: open calls and objects that are held |
+| `maxReferences` | the calls and objects that a peer holds here, its objects that this side holds, and the calls of this side that wait for a result: each of the three |
 | `maxWaitingCalls` | the calls that came and are not finished |
 | `maxSteps` | the work that one message causes in the library itself, such as copies in a `map` |
 | `maxWaitingBytes` | the memory that a peer makes this side keep |
-| `callTimeout` | the time of one call, with the time in which it waits |
-| `batchTimeout` | the time of one HTTP request, with all its calls |
+| `callTimeout` | the time of one call, with the time in which it waits, also for its arguments |
+| `batchTimeout` | the time of one HTTP request, with all its calls, and then once more for the calls whose result nobody asked for |
 | `maxSilence` | the time after which a silent WebSocket is asked whether somebody is there |
 
 The first three are those of the JavaScript library, with the same defaults and the same messages. The others are of this library. `CwLimits new` has the defaults.
 
 A message that is damaged or goes beyond a limit ends its session, and only that one. The peer gets an `abort` message with the reason. This includes numbers that do not exist, and wrong counts in `release`, which the JavaScript library partly ignores.
+
+`maxWaitingBytes` also counts what a method answered, until the peer gives the result back. So a result that is larger ends the session: answer a [stream](streams.md) instead of a large blob, or raise the limit. The memory is an estimate, from the length of the strings and the number of the values.
+
+Only one limit is not for the peer alone. If this side makes more calls than `maxReferences` before their results are there, the next call fails, and the session goes on. A method that calls an object of the peer in a loop is an example.
 
 `callTimeout` ends a call, but a method that catches every exception, or that calls a slow primitive, can take longer.
 

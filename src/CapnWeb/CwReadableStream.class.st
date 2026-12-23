@@ -89,7 +89,8 @@ CwReadableStream >> atEnd [
 CwReadableStream >> bytes [
 	"Answer all the bytes that are left. Strings count in UTF-8."
 
-	^ ByteArray streamContents: [ :out | self do: [ :each | out nextPutAll: (CwChunkBytes new visit: each) ] ]
+	^ [ ByteArray streamContents: [ :out | self do: [ :each | out nextPutAll: (CwChunkBytes new visit: each) ] ] ] ifCurtailed: [
+		  self releaseChunk ]
 ]
 
 { #category : 'closing' }
@@ -101,10 +102,13 @@ CwReadableStream >> cancel [
 
 { #category : 'closing' }
 CwReadableStream >> cancel: anError [
+	"A chunk that I have ready is lost too, with the stubs in it."
 
 	isStarted := true.
-	hasChunk := false.
-	chunk := nil.
+	hasChunk ifTrue: [
+			hasChunk := false.
+			chunk := nil.
+			self releaseChunk ].
 	isAtEnd ifTrue: [ ^ self ].
 	isAtEnd := true.
 	source cancel: anError
@@ -179,9 +183,9 @@ CwReadableStream >> release [
 
 { #category : 'private' }
 CwReadableStream >> releaseChunk [
-	"The last chunk was only passed on. If it came from another session, give back what is in it."
+	"Nobody uses the last chunk any more. If it came from another session, give back what is in it."
 
-	source releaseChunk
+	source chunkPayload release
 ]
 
 { #category : 'references' }
@@ -213,7 +217,13 @@ CwReadableStream >> text [
 
 { #category : 'reading' }
 CwReadableStream >> upToEnd [
-	"Answer an array of all chunks that are left."
+	"Answer an array of all chunks that are left. If the stream breaks, nobody gets them, and so I give back what is in them."
 
-	^ Array streamContents: [ :out | self do: [ :each | out nextPut: each ] ]
+	| payloads |
+	payloads := OrderedCollection new.
+	^ Array streamContents: [ :out |
+			  [
+				  self do: [ :each |
+						  payloads add: source chunkPayload.
+						  out nextPut: each ] ] ifCurtailed: [ payloads do: [ :each | each release ] ] ]
 ]

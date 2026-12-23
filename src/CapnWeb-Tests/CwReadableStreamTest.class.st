@@ -46,6 +46,24 @@ CwReadableStreamTest >> testAsResult [
 ]
 
 { #category : 'tests' }
+CwReadableStreamTest >> testBrokenStreamReleasesItsChunks [
+	"`upToEnd` signals the error, so nobody can release what came before it."
+
+	self serve: [ :in | in upToEnd ].
+	3 timesRepeat: [
+			self
+				should: [
+						self wait: (api value: (CwReadableStream chunksFrom: (Generator on: [ :out |
+											   out
+												   nextPut: (CwTestCounter from: 0);
+												   nextPut: 'lost'.
+											   CwError signal: 'Stream failed' ]))) ]
+				fail: 'Error'
+				with: 'Stream failed' ].
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
 CwReadableStreamTest >> testBytesAndText [
 
 	| bytes |
@@ -55,6 +73,18 @@ CwReadableStreamTest >> testBytesAndText [
 	self assert: (self messages count: [ :each | each includesSubstring: '"write"' ]) equals: 4.
 	self serve: [ :in | in text ].
 	self assert: (self wait: (api value: (CwReadableStream on: 'café' readStream chunkSize: 2))) equals: 'café'.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
+CwReadableStreamTest >> testCancelReleasesTheChunkThatWasLookedAt [
+	"`atEnd` has the next chunk ready. Nobody gets it after `cancel`, so the stubs in it are given back."
+
+	self serve: [ :in |
+			in atEnd.
+			in cancel.
+			nil ].
+	5 timesRepeat: [ self wait: (api value: (CwReadableStream chunks: { (CwTestCounter from: 0) })) ].
 	self assertNothingLeft
 ]
 
@@ -129,7 +159,8 @@ CwReadableStreamTest >> testForwardedResult [
 	self waitUntil: [ farClient importCount = 1 ].
 	self assert: farClient importCount equals: 1.
 	self assert: farClient exportCount equals: 1.
-	farClient close
+	farClient close.
+	self waitUntil: [ CwWatchdog default isIdle ]
 ]
 
 { #category : 'tests' }

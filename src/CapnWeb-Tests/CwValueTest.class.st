@@ -89,6 +89,34 @@ CwValueTest >> testBytes [
 	self assertUnreadable: '["bytes","A*"]' because: 'unknown special value'
 ]
 
+{ #category : 'tests' }
+CwValueTest >> testBytesAreCopied [
+	"Neither side of a copy sees what the other one does with it."
+
+	| bytes typed blob key dictionary url copy |
+	bytes := #[ 1 2 3 ] copy.
+	typed := CwTypedArray type: 'Int8Array' bytes: #[ 1 2 3 ] copy.
+	blob := CwBlob type: 'a/b' bytes: bytes.
+	key := 'key' copy.
+	dictionary := OrderedDictionary with: key -> 1.
+	url := CwUrl text: 'https://example.org/' copy.
+	copy := (CwPayload copying: {
+			         typed.
+			         blob.
+			         dictionary.
+			         url }) value.
+	typed bytes at: 1 put: 9.
+	bytes at: 1 put: 9.
+	blob bytes at: 2 put: 9.
+	key at: 1 put: $K.
+	url text at: 1 put: $H.
+	self assert: copy first bytes equals: #[ 1 2 3 ].
+	self assert: copy second bytes equals: #[ 1 2 3 ].
+	self assert: blob bytes equals: #[ 1 2 3 ].
+	self assert: copy third keys asArray equals: #( 'key' ).
+	self assert: copy fourth text equals: 'https://example.org/'
+]
+
 { #category : 'tests - collections' }
 CwValueTest >> testCycleIsAnError [
 
@@ -165,6 +193,27 @@ CwValueTest >> testDictionaries [
 				 yourself)
 		isWrittenAs: '{"k":1}'.
 	self assertRefused: (Dictionary with: 1 -> 2) naming: 'Use a CwMap'
+]
+
+{ #category : 'tests' }
+CwValueTest >> testElementsOfASet [
+	"The same rule as for the keys of a map."
+
+	| one set |
+	one := Array with: 1.
+	set := CwSet withAll: {
+			       one.
+			       Float nan.
+			       2 }.
+	self assert: (set includes: one).
+	self deny: (set includes: { 1 }).
+	self assert: (set includes: Float infinity - Float infinity).
+	self assert: (set includes: 2.0).
+	self deny: (set includes: (CwBigInt value: 2)).
+	self should: [ set remove: { 1 } ] raise: NotFound.
+	set remove: one.
+	set remove: 2.
+	self assert: set size equals: 1
 ]
 
 { #category : 'tests - errors' }
@@ -251,6 +300,21 @@ CwValueTest >> testFloats [
 	self assert: (CapnWeb deserialize: '["nan"]') isNaN
 ]
 
+{ #category : 'tests' }
+CwValueTest >> testHalfACharacterAsBytes [
+	"JavaScript writes a character that is only half of a pair as the replacement character."
+
+	| text |
+	text := 'a' , 16rD800 asCharacter asString , 'b'.
+	self assert: (CwChunkBytes new visit: text) equals: #[ 97 239 191 189 98 ].
+	self
+		assert: (CwResponse new
+				 body: text;
+				 contents)
+		equals: #[ 97 239 191 189 98 ].
+	self assert: (CwJsonWriter write: text) equals: '"a\ud800b"'
+]
+
 { #category : 'tests - web' }
 CwValueTest >> testHeaders [
 
@@ -286,6 +350,45 @@ CwValueTest >> testIntegers [
 	self assertKept: -5 as: '-5'.
 	self assertKept: 9007199254740991 as: '9007199254740991'.
 	self assertKept: -9007199254740991 as: '-9007199254740991'
+]
+
+{ #category : 'tests' }
+CwValueTest >> testKeysOfAMap [
+	"JavaScript compares numbers, strings and booleans by their value, NaN is the same as NaN, and two objects are the same only if they are one."
+
+	| one two map |
+	one := Array with: 1.
+	two := Array with: 1.
+	map := CwMap new
+		       at: one put: 'one';
+		       at: two put: 'two';
+		       at: Float nan put: 'nan';
+		       at: 1 put: 'number';
+		       at: (CwBigInt value: 1) put: 'bigint';
+		       at: 'a' put: 'text';
+		       at: (1 bitShift: 70) put: 'large';
+		       at: nil put: 'null';
+		       at: CwUndefined default put: 'undefined';
+		       yourself.
+	self assert: map size equals: 9.
+	self assert: (map at: one) equals: 'one'.
+	self assert: (map at: two) equals: 'two'.
+	self assert: (map at: Float infinity - Float infinity ifAbsent: [ 'missing' ]) equals: 'nan'.
+	self assert: (map at: 1.0) equals: 'number'.
+	self assert: (map at: (CwBigInt value: 1)) equals: 'bigint'.
+	self assert: (map at: 'a' copy) equals: 'text'.
+	self assert: (map at: #a) equals: 'text'.
+	self assert: (map at: (CwBigInt value: (1 bitShift: 70))) equals: 'large'.
+	self assert: (map at: nil) equals: 'null'.
+	self assert: (map at: CwUndefined default) equals: 'undefined'.
+	self deny: (map includesKey: { 1 }).
+	self deny: (map includesKey: (1 bitShift: 70) asFloat).
+	self deny: (map includesKey: '1').
+	self deny: (map includesKey: true).
+	map at: 1 put: 'again'.
+	self assert: map size equals: 9.
+	self assert: (map at: 1) equals: 'again'.
+	self assert: (map asDictionary at: { 1 }) equals: 'two'
 ]
 
 { #category : 'tests' }

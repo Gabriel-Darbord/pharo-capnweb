@@ -80,32 +80,44 @@ CwTargetHook >> releaseOnce [
 CwTargetHook >> run: aBlock with: aCwPayload [
 	"Run aBlock with the arguments, in a process of the application, once all of them are there. Answer a hook for its result."
 
-	| result executor |
+	| result executor begin |
 	result := CwDeferred new.
 	target retain.
 	aCwPayload isComplete ifTrue: [
-			self start: aBlock with: aCwPayload into: result.
+			self
+				start: aBlock
+				with: aCwPayload
+				into: result
+				after: 0.
 			^ CwPromiseHook on: result ].
 	executor := CwTurn executor.
-	aCwPayload complete
+	begin := Time millisecondClockValue.
+	(aCwPayload completeFor: executor)
 		whenResolved: [
 				executor callEnded.
-				self start: aBlock with: aCwPayload into: result ]
+				self
+					start: aBlock
+					with: aCwPayload
+					into: result
+					after: Time millisecondClockValue - begin ]
 		whenRejected: [ :error |
 				executor callEnded.
-				self finish: aCwPayload with: [ result reject: error ] ].
+				self finish: aCwPayload with: [ result resolve: (CwErrorHook error: error countedFor: executor) ] ].
 	executor callAdded.
 	^ CwPromiseHook on: result
 ]
 
 { #category : 'private' }
-CwTargetHook >> start: aBlock with: aCwPayload into: aCwDeferred [
+CwTargetHook >> start: aBlock with: aCwPayload into: aCwDeferred after: anInteger [
+	"The call has taken anInteger milliseconds already. What comes out of it counts as long as the other side holds it."
 
-	| failure |
-	failure := [ :error | self finish: aCwPayload with: [ aCwDeferred reject: error ] ].
+	| executor failure |
+	executor := CwTurn executor.
+	failure := [ :error | self finish: aCwPayload with: [ aCwDeferred resolve: (CwErrorHook error: error countedFor: executor) ] ].
 	[
-		CwTurn executor
-			perform: [ CwCopier new copyAnswer: (aBlock value: aCwPayload value) arguments: aCwPayload ]
+		executor
+			perform: [ (CwCopier new copyAnswer: (aBlock value: aCwPayload value) arguments: aCwPayload) countFor: executor ]
+			after: anInteger
 			then: [ :payload | self finish: aCwPayload with: [ aCwDeferred resolve: (CwValueHook payload: payload) ] ]
 			failing: failure ]
 		on: CwError

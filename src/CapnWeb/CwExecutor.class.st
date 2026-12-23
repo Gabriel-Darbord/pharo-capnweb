@@ -10,7 +10,9 @@ I run one call at a time, in the order in which they came, each one in a process
 
 The first block runs outside of a turn, and answers a `CwPayload`. The two others run in a turn.
 
-`options` say how long a call may take, and how many may wait. `overflowBlock` is told when the other side asks for too much. `steps` counts the work that the current message caused in the library.
+`options` say how long a call may take, and how many may wait. `overflowBlock` is told when the other side asks for too much. `steps` counts the work that the current message caused in the library, and `heldSize` the memory that waits for the other side.
+
+A process that is none of mine can wait with `waitUntil:atMost:` until my calls are done. `nextStep` wakes it up.
 
 `CwExecutor default` runs what belongs to no session, without any limit.
 "
@@ -25,7 +27,8 @@ Class {
 		'isClosed',
 		'options',
 		'steps',
-		'heldSize'
+		'heldSize',
+		'nextStep'
 	],
 	#classInstVars : [
 		'default'
@@ -70,7 +73,8 @@ CwExecutor >> callAdded [
 { #category : 'counting' }
 CwExecutor >> callEnded [
 
-	waitingCount := waitingCount - 1
+	waitingCount := waitingCount - 1.
+	self stepDone
 ]
 
 { #category : 'accessing' }
@@ -101,6 +105,13 @@ CwExecutor >> closedError [
 CwExecutor >> errorFrom: anException [
 
 	^ options errorFrom: anException
+]
+
+{ #category : 'testing' }
+CwExecutor >> hasFinished [
+	"Answer whether every call is at its end."
+
+	^ self isIdle and: [ waitingCount = 0 ]
 ]
 
 { #category : 'limits' }
@@ -182,8 +193,8 @@ CwExecutor >> overflow: aString [
 ]
 
 { #category : 'running' }
-CwExecutor >> perform: aBlock then: successBlock failing: failureBlock [
-	"Run aBlock when it is its turn. A closed executor never runs it."
+CwExecutor >> perform: aBlock after: anInteger then: successBlock failing: failureBlock [
+	"The same for a call that has taken anInteger milliseconds already."
 
 	isClosed ifTrue: [ ^ CwTurn later: [ failureBlock value: self closedError ] ].
 	self callAdded.
@@ -191,6 +202,7 @@ CwExecutor >> perform: aBlock then: successBlock failing: failureBlock [
 			 executor: self;
 			 block: aBlock;
 			 isOptional: true;
+			 spentTime: anInteger;
 			 whenDone: [ :payload |
 					 self callEnded.
 					 successBlock value: payload ]
@@ -198,6 +210,17 @@ CwExecutor >> perform: aBlock then: successBlock failing: failureBlock [
 					 self callEnded.
 					 failureBlock value: error ];
 			 yourself)
+]
+
+{ #category : 'running' }
+CwExecutor >> perform: aBlock then: successBlock failing: failureBlock [
+	"Run aBlock when it is its turn. A closed executor never runs it."
+
+	self
+		perform: aBlock
+		after: 0
+		then: successBlock
+		failing: failureBlock
 ]
 
 { #category : 'running' }
@@ -241,13 +264,41 @@ CwExecutor >> startNext [
 					next takeTurn ] ]
 ]
 
+{ #category : 'private' }
+CwExecutor >> stepDone [
+
+	nextStep ifNotNil: [ nextStep resolve: self ].
+	nextStep := nil
+]
+
 { #category : 'scheduling' }
 CwExecutor >> stopped: aCwActivity [
 	"aCwActivity ended, or waits for something else than its turn."
 
 	running == aCwActivity ifFalse: [ ^ self ].
 	running := nil.
-	self startNext
+	self startNext.
+	self stepDone
+]
+
+{ #category : 'errors' }
+CwExecutor >> timeoutError [
+
+	^ CwError message: ('The call took longer than {1} seconds.' format: { (self callTimeout asMilliSeconds / 1000.0) })
+]
+
+{ #category : 'waiting' }
+CwExecutor >> waitUntil: aBlock atMost: aDuration [
+	"Let the current process, which is none of mine, wait until aBlock answers true, and answer whether it does. I ask it between two turns, each time a call of mine ends or stops to wait: only then nothing is left for later."
+
+	| end next |
+	end := Time millisecondClockValue + aDuration asMilliSeconds.
+	[
+		next := CwTurn do: [
+				        aBlock value ifTrue: [ ^ true ].
+				        nextStep ifNil: [ nextStep := CwDeferred new ] ].
+		next wait: (Duration milliSeconds: (end - Time millisecondClockValue max: 0)) ] whileTrue.
+	^ false
 ]
 
 { #category : 'accessing' }

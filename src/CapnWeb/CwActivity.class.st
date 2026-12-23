@@ -1,7 +1,7 @@
 "
 I am one run of code of the application, in a process of its own. A `CwExecutor` starts me, and decides when I may go on.
 
-`semaphore` holds my process while I wait for a promise. `deadline` is the time, in milliseconds of the clock, at which `CwWatchdog` stops me. nil means never. `isOptional` says that there is no need to start me once the session ended.
+`semaphore` holds my process while I wait for a promise. `deadline` is the time, in milliseconds of the clock, at which `CwWatchdog` stops me. nil means never. `spentTime` is what the call took before, while it waited for its arguments. `isOptional` says that there is no need to start me once the session ended.
 "
 Class {
 	#name : 'CwActivity',
@@ -15,7 +15,8 @@ Class {
 		'semaphore',
 		'isOver',
 		'deadline',
-		'isOptional'
+		'isOptional',
+		'spentTime'
 	],
 	#category : 'CapnWeb-Turns',
 	#package : 'CapnWeb',
@@ -67,6 +68,7 @@ CwActivity >> initialize [
 
 	super initialize.
 	isOver := false.
+	spentTime := 0.
 	semaphore := Semaphore new
 ]
 
@@ -113,11 +115,18 @@ CwActivity >> run [
 				CwTurn do: [ self failWith: (CwError message: 'The call was stopped.') ] ] ]
 ]
 
+{ #category : 'accessing' }
+CwActivity >> spentTime: anInteger [
+	"How many milliseconds the call has taken before it came to me."
+
+	spentTime := anInteger
+]
+
 { #category : 'private' }
 CwActivity >> start [
 
 	executor callTimeout ifNotNil: [ :duration |
-			deadline := Time millisecondClockValue + duration asMilliSeconds.
+			deadline := Time millisecondClockValue + duration asMilliSeconds - spentTime.
 			CwWatchdog default watch: self ].
 	process := [ self run ] newProcess.
 	process
@@ -144,8 +153,7 @@ CwActivity >> takeTurn [
 CwActivity >> timeOut [
 	"I took too long. Say so to who waits for me, then stop my process."
 
-	self failWith:
-		(CwError message: ('The call took longer than {1} seconds.' format: { (executor callTimeout asMilliSeconds / 1000.0) })).
+	self failWith: executor timeoutError.
 	CwTurn stop: process
 ]
 

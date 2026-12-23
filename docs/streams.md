@@ -27,7 +27,7 @@ sum: aStream
 	^ sum
 ```
 
-`next` and `atEnd` wait for a chunk, and `bytes` reads everything. When the stream breaks, they signal its error. A reader who stops early says `cancel`. A stub in a chunk belongs to the reader, who releases it.
+`next` and `atEnd` wait for a chunk, and `bytes` reads everything. When the stream breaks, they signal its error. A reader who stops early says `cancel`. A stub in a chunk belongs to the reader, who releases it. If the reader never got the chunk, the library releases the stub.
 
 A stream that came as an argument is released when the method returns, unless somebody started to read it. A block or method whose last value is the stream answers it, and so sends it back: answer `nil` instead.
 
@@ -67,7 +67,7 @@ CwBlob type: 'image/png' bytes: aByteArray
 
 ## Memory
 
-Everything that a peer makes this side keep counts against `maxWaitingBytes`: chunks that nobody reads, messages that it does not take, blobs that are not complete. Beyond that limit the session ends. See [security](security.md#limits).
+Everything that a peer makes this side keep counts against `maxWaitingBytes`: chunks that nobody reads, messages that it does not take, blobs that are not complete, results that it does not give back. Beyond that limit the session ends. See [security](security.md#limits).
 
 A result that holds a stream or a stub, and that you do not use, needs a `release` of its promise. Otherwise it waits until the end of the session.
 

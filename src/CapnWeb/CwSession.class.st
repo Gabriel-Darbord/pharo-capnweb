@@ -9,6 +9,8 @@ Both sides give numbers. A call that I receive gets the next positive number in 
 
 I know nothing about HTTP or WebSocket. `transport` takes the texts that I write with `send:`, and hears with `abort:` that I am finished. It gives me what arrives with `receive:`, one message at a time, and says with `closed:` that nothing more will come.
 
+`foreignImportCount` is how many entries of `imports` are objects of the other side, and `writeCount` how many are writes to a stream. All others are results that this side waits for.
+
 `waitingAnswers` counts the results that the other side asked for and did not get yet. When I end, for whatever reason, both tables are emptied, every promise that still waits fails with `abortReason`, and every object is released.
 "
 Class {
@@ -32,7 +34,8 @@ Class {
 		'remoteMain',
 		'inputEnd',
 		'pumps',
-		'holding'
+		'holding',
+		'writeCount'
 	],
 	#classInstVars : [
 		'receivers'
@@ -101,15 +104,14 @@ CwSession >> addExport: aCwExport at: anInteger [
 
 	exports size > self limits maxReferences ifTrue: [
 			aCwExport hook release.
-			CwError signal: ('More than {1} references are held.' format: { self limits maxReferences }) ].
+			self signalTooManyReferences ].
 	exports at: anInteger put: aCwExport
 ]
 
 { #category : 'private' }
 CwSession >> addForeignImport: anInteger [
 
-	foreignImportCount >= self limits maxReferences ifTrue: [
-		CwError signal: ('More than {1} references are held.' format: { self limits maxReferences }) ].
+	foreignImportCount >= self limits maxReferences ifTrue: [ self signalTooManyReferences ].
 	foreignImportCount := foreignImportCount + 1.
 	^ imports at: anInteger put: (CwImport session: self id: anInteger)
 ]
@@ -180,6 +182,7 @@ CwSession >> callImport: anInteger path: anArray with: aCwPayload [
 
 	| arguments |
 	abortReason ifNotNil: [ abortReason copy signal ].
+	self checkRoom.
 	arguments := ((CwSerializer for: self) write: aCwPayload value) first.
 	self send: {
 			'push'.
@@ -205,6 +208,13 @@ CwSession >> checkForeignId: anInteger [
 
 	abortReason ifNotNil: [ abortReason copy signal ].
 	anInteger < 0 ifFalse: [ CwError typeError: 'An exported object cannot have the number ' , anInteger asString ]
+]
+
+{ #category : 'private' }
+CwSession >> checkRoom [
+	"The results that I wait for take memory too. A write to a stream does not count here, because the window of the stream bounds how many there are."
+
+	imports size - 1 - foreignImportCount - writeCount >= self limits maxReferences ifTrue: [ self signalTooManyReferences ]
 ]
 
 { #category : 'private' }
@@ -242,7 +252,7 @@ CwSession >> closed: aCwError [
 
 { #category : 'ending' }
 CwSession >> endWith: aCwError [
-	"Forget everything, on both sides of the tables. The order is that of the JavaScript library: first the blocks that want to know, then the promises that wait, then the objects of this side."
+	"Forget everything, on both sides of the tables. The order is that of the JavaScript library: first the blocks that want to know, then the promises that wait, then the objects of this side. An error in one step does not keep the others from their turn."
 
 	CwTurn for: executor do: [
 			| held waiting |
@@ -250,18 +260,19 @@ CwSession >> endWith: aCwError [
 					isAborting := true.
 					abortReason := aCwError.
 					whenDrained ifNotNil: [ whenDrained reject: aCwError ].
-					transport abort: aCwError.
-					brokenCallbacks do: [ :each | each fire: aCwError ].
+					CwTurn attempt: [ transport abort: aCwError ].
+					brokenCallbacks do: [ :each | CwTurn attempt: [ each fire: aCwError ] ].
 					brokenCallbacks := OrderedCollection new.
-					pumps do: [ :each | each stop ].
+					pumps do: [ :each | CwTurn attempt: [ each stop ] ].
 					pumps removeAll.
 					waiting := imports values.
 					held := exports values.
 					imports removeAll.
 					exports removeAll.
 					foreignImportCount := 0.
-					waiting do: [ :each | each failWith: aCwError ].
-					held do: [ :each | each endWith: aCwError ].
+					writeCount := 0.
+					waiting do: [ :each | CwTurn attempt: [ each failWith: aCwError ] ].
+					held do: [ :each | CwTurn attempt: [ each endWith: aCwError ] ].
 					executor close ] ]
 ]
 
@@ -340,6 +351,7 @@ CwSession >> forgetCallbacks: aCollection [
 CwSession >> getImport: anInteger path: anArray [
 
 	abortReason ifNotNil: [ ^ CwErrorHook error: abortReason ].
+	self checkRoom.
 	self send: {
 			'push'.
 			{
@@ -438,6 +450,7 @@ CwSession >> initialize [
 	nextPushId := 1.
 	nextImportId := 1.
 	foreignImportCount := 0.
+	writeCount := 0.
 	waitingAnswers := 0.
 	isAborting := false.
 	brokenCallbacks := OrderedCollection new.
@@ -498,6 +511,7 @@ CwSession >> mapImport: anInteger path: anArray captures: aCwPayload instruction
 	"Let the other side follow the instructions, and answer a hook for the result."
 
 	abortReason ifNotNil: [ abortReason copy signal ].
+	self checkRoom.
 	self send: {
 			'push'.
 			{
@@ -564,8 +578,7 @@ CwSession >> pumpFor: aCwReadableStream [
 
 	| pump |
 	abortReason ifNotNil: [ abortReason copy signal ].
-	pumps size >= self limits maxReferences ifTrue: [
-		CwError signal: ('More than {1} streams are open.' format: { self limits maxReferences }) ].
+	self checkRoom.
 	aCwReadableStream start.
 	self send: #( 'pipe' ).
 	pump := CwPump
@@ -645,13 +658,16 @@ CwSession >> receivePush: anArray [
 
 { #category : 'receiving' }
 CwSession >> receiveReject: anArray [
-	"`['reject', id, expression]`: the call failed."
+	"`['reject', id, expression]`: the call failed. The error keeps the memory of its message."
 
 	| id error |
 	id := self idIn: anArray.
 	anArray size < 3 ifTrue: [ self refuseMessage: anArray ].
 	error := self readError: anArray third.
-	imports at: id ifPresent: [ :import | import resolveWith: (CwErrorHook error: error) ]
+	imports at: id ifPresent: [ :import |
+			import resolveWith: ((CwErrorHook error: error)
+					 holding: holding;
+					 yourself) ]
 ]
 
 { #category : 'receiving' }
@@ -707,15 +723,17 @@ CwSession >> releaseExport: anInteger count: aCount [
 
 { #category : 'calling' }
 CwSession >> releaseImport: anInteger count: aCount [
-	"If the count is 0, the other side forgot the number by itself."
+	"If the count is 0, I was the number of a write, and the other side forgot it by itself."
 
 	imports removeKey: anInteger ifAbsent: [ ^ self ].
 	anInteger < 0 ifTrue: [ foreignImportCount := foreignImportCount - 1 ].
-	aCount > 0 ifTrue: [
-			self send: {
-					'release'.
-					anInteger.
-					aCount } ]
+	aCount = 0 ifTrue: [
+			writeCount := writeCount - 1.
+			^ self ].
+	self send: {
+			'release'.
+			anInteger.
+			aCount }
 ]
 
 { #category : 'accessing' }
@@ -776,6 +794,12 @@ CwSession >> sendError: aCwError for: anInteger [
 			(self expressionForError: aCwError) }
 ]
 
+{ #category : 'private' }
+CwSession >> signalTooManyReferences [
+
+	CwError signal: ('More than {1} references are held.' format: { self limits maxReferences })
+]
+
 { #category : 'streams' }
 CwSession >> streamImport: anInteger path: anArray with: aCwPayload [
 	"Call a method of a stream of the other side, and answer a `CwWrite`."
@@ -791,6 +815,7 @@ CwSession >> streamImport: anInteger path: anArray with: aCwPayload [
 				        anArray.
 				        arguments } }.
 	aCwPayload release.
+	writeCount := writeCount + 1.
 	hook := CwImportHook on: (self addImport
 			         beReleasedByPeer;
 			         yourself).
@@ -835,15 +860,18 @@ CwSession >> wait: aCwHook toAnswer: aCwExport at: anInteger [
 		whenRejected: [ :error | self answer: aCwExport at: anInteger withError: error ]
 ]
 
-{ #category : 'answering' }
-CwSession >> whenCaughtUp [
-	"Answer a deferred that has a result once the calls that the other side made until now had their turn."
+{ #category : 'ending' }
+CwSession >> waitUntilFinished: aDuration [
+	"Wait until every call of the other side is at its end, and answer whether that is so."
 
-	^ CwTurn for: executor do: [
-			  | result |
-			  result := CwDeferred new.
-			  executor perform: [ CwPayload empty ] then: [ :payload | result resolve: self ] failing: [ :error | result resolve: self ].
-			  result ]
+	^ executor waitUntil: [ executor hasFinished ] atMost: aDuration
+]
+
+{ #category : 'ending' }
+CwSession >> waitUntilIdle: aDuration [
+	"Wait until every call of the other side had its turn, and answer whether that is so. One that waits for a result had it."
+
+	^ executor waitUntil: [ executor isIdle ] atMost: aDuration
 ]
 
 { #category : 'ending' }

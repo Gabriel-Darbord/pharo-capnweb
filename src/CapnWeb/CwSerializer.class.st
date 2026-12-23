@@ -107,7 +107,7 @@ CwSerializer >> visitBlob: aCwBlob [
 	^ {
 		  'blob'.
 		  aCwBlob type.
-		  (self pipeFor: (CwReadableStream on: aCwBlob bytes readStream)) }
+		  (self pipeFor: (CwReadableStream on: aCwBlob readStream)) }
 ]
 
 { #category : 'visiting' }

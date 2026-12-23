@@ -14,7 +14,7 @@ CapnWeb batch: 'http://localhost:8080/api' do: [ :api |
 The calls of the block are collected, and go out in one POST request. The value of `batch:do:` is the value of the block, with each promise in it replaced by its result.
 
 - The request goes out at the end of the block, or when the block waits for a result. After that, nothing can be called any more: a batch has one exchange.
-- A result that nobody asked for is not sent. Ask with `fetch` if the block does not answer it.
+- A result that nobody asked for is not sent. Ask with `fetch` if the block does not answer it. The call itself is made in any case. The answer does not wait until it is at its end, only until it had its turn.
 - A block that makes no call sends no request. Neither does a block that fails before it waits.
 - When the HTTP request itself fails, this is an error in any case.
 - The server can call an object of the client only without waiting for the answer. If it waits, this is an error at once, because no second exchange will come.
@@ -56,7 +56,7 @@ With `mainFrom:` an object that depends on who asks needs no check in each metho
 
 - `options:` takes a `CwOptions`, with the limits and what happens with errors.
 - `allowOrigin:` lets the pages of another site call. See [security](security.md#pages-of-other-sites).
-- `sessions` answers the open sessions, and `close` ends them. `ZnServer stop` does not end a WebSocket that is open, so send `close` too.
+- `sessions` answers the open sessions, and `close` ends them. The session of an HTTP request stays open after the answer if a call still runs whose result nobody asked for, but not longer than `batchTimeout`. `ZnServer stop` does not end a WebSocket that is open, so send `close` too.
 
 Two settings of `ZnServer` matter for a public server. `maximumEntitySize` limits the size of an HTTP request. `maximumNumberOfConcurrentConnections` limits the connections, and each open WebSocket takes one.
 

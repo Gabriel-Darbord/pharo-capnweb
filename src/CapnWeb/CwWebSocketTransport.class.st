@@ -85,7 +85,7 @@ CwWebSocketTransport >> closeBody: anInteger reason: aString [
 	"A close frame has room for 125 bytes: two for the code, the others for the reason. No character may be cut in two."
 
 	| bytes size |
-	bytes := aString utf8Encoded.
+	bytes := aString asCapnWebUtf8.
 	size := bytes size min: 123.
 	size < bytes size ifTrue: [ [ ((bytes at: size + 1) bitAnd: 16rC0) = 16r80 ] whileTrue: [ size := size - 1 ] ].
 	^ (anInteger asByteArrayOfSize: 2) , (bytes first: size)

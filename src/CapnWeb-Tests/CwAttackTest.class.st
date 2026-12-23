@@ -19,6 +19,22 @@ CwAttackTest >> attackWith: aCollectionOfTexts [
 ]
 
 { #category : 'running' }
+CwAttackTest >> limited: aBlock to: anObject [
+	"Serve anObject with the limits that aBlock sets, and take the place of the client."
+
+	| limits peer |
+	limits := CwLimits new.
+	aBlock value: limits.
+	self connectTo: anObject options: (CwOptions new
+			 limits: limits;
+			 onInternalError: [ :error |  ];
+			 yourself).
+	peer := CwSilentPeer new.
+	clientTransport session: peer.
+	^ peer
+]
+
+{ #category : 'running' }
 CwAttackTest >> setUp [
 
 	super setUp.
@@ -74,6 +90,52 @@ CwAttackTest >> testCallThatNeverEnds [
 ]
 
 { #category : 'tests' }
+CwAttackTest >> testCallThatWaitedForItsArgumentsHasLessTime [
+
+	| peer start |
+	peer := self attackWith: { '["push",["pipeline",0,["loop"],[["promise",-1]]]]'.
+	        '["pull",1]' }.
+	start := Time millisecondClockValue.
+	150 milliSeconds wait.
+	clientTransport send: '["resolve",-1,7]'.
+	self waitUntil: [ peer texts size >= 1 and: [ peer texts last includesSubstring: 'took longer' ] ].
+	self assert: (peer texts last includesSubstring: 'The call took longer than 0.2 seconds.').
+	self assert: Time millisecondClockValue - start < 320
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testCallThatWaitsForItsArguments [
+	"The time in which it waits is a part of the time that it may take. Afterwards the promise in the arguments is given back."
+
+	| peer |
+	peer := self attackWith: { '["push",["pipeline",0,["square"],[["promise",-1]]]]'.
+	        '["pull",1]' }.
+	self waitUntil: [ peer texts size = 2 ].
+	self
+		assert: peer texts asArray
+		equals: #( '["release",-1,1]' '["reject",1,["error","Error","The call took longer than 0.2 seconds."]]' ).
+	clientTransport send: '["resolve",-1,7]'.
+	clientTransport send: '["push",["pipeline",0,["square"],[3]]]'.
+	clientTransport send: '["pull",2]'.
+	self waitUntil: [ peer texts size >= 3 ].
+	self assert: peer texts last equals: '["resolve",2,9]'.
+	self assert: server isOpen
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testChunkThatWaitsForAPromise [
+	"A chunk may not hold a stream for ever either."
+
+	| peer |
+	peer := self attackWith:
+		        { '["pipe"]'. '["push",["pipeline",0,["echo"],[["readable",1]]]]'. '["stream",["pipeline",1,["write"],[["promise",-1]]]]' }.
+	self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: '["reject",3,' ] ].
+	self assert:
+		(peer texts anySatisfy: [ :each | each = '["reject",3,["error","Error","The call took longer than 0.2 seconds."]]' ]).
+	self assert: server isOpen
+]
+
+{ #category : 'tests' }
 CwAttackTest >> testDefaultLimits [
 	"The first three are those of the JavaScript library."
 
@@ -87,6 +149,28 @@ CwAttackTest >> testDefaultLimits [
 		12345678901234567890.
 		#( #( 1 2 3 ) ).
 		((1 bitShift: 4096) + 123456789) negated } do: [ :each | self assert: (self wait: (api value: each)) equals: each ]
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testErrorsOfTheOtherSideThatNobodyReleases [
+	"The peer rejects its own promises, alone or as an argument. The error takes memory until the peer gives the result back. An error that goes from an argument to a result counts twice for a moment."
+
+	#( '["push",["promise",{1}]]' '["push",["pipeline",0,[],[["promise",{1}]]]]' ) do: [ :call |
+			| peer reject |
+			peer := self limited: [ :limits | limits maxWaitingBytes: 4500 ] to: [ :x | x ].
+			reject := [ :id |
+				          clientTransport send: (call format: { id }).
+				          clientTransport send: ('["reject",{1},["error","Error","{2}"]]' format: {
+							           id.
+							           (String new: 1000 withAll: $x) }) ].
+			#( -1 -2 -3 ) do: reject.
+			self waitUntil: [ server isIdle ].
+			self assert: server isOpen.
+			clientTransport send: '["release",1,1]'.
+			#( -4 -5 -6 ) do: reject.
+			self waitUntil: [ server isOpen not ].
+			self deny: server isOpen.
+			self assert: (peer texts last includesSubstring: 'bytes wait in memory') ]
 ]
 
 { #category : 'tests' }
@@ -147,6 +231,58 @@ CwAttackTest >> testNestingThatIsAllowed [
 ]
 
 { #category : 'tests' }
+CwAttackTest >> testPipelinedCallsOnObjectsOfTheOtherSide [
+	"The same, without any code of this side in between. The table holds the main object, the one of the peer, and three results."
+
+	| peer calls |
+	peer := self limited: [ :limits | limits maxReferences: 3 ] to: [ :x | x ].
+	clientTransport send: '["push",["export",-1]]'.
+	calls := ',' join: ((1 to: 6) collect: [ :each | '["pipeline",1,[],[]]' ]).
+	clientTransport send: ('["push",[[{1}]]]' format: { calls }).
+	self assert: server importCount equals: 5.
+	self assert: peer texts size equals: 3.
+	self assert: server isOpen
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testResultsThatNobodyReleases [
+	"What the methods answered waits in memory for the other side, whatever kind of value it is."
+
+	{
+		[ String new: 1000 withAll: $x ].
+		[ ByteArray new: 1000 ].
+		[ CwTypedArray type: 'Int8Array' bytes: (ByteArray new: 1000) ].
+		[ CwBlob bytes: (ByteArray new: 1000) ].
+		[ (1 to: 115) asArray ].
+		[ { ((String new: 1000 withAll: $k) -> 1) } asDictionary ].
+		[ 1 bitShift: 8000 ].
+		[ CwPromise do: [ String new: 1000 withAll: $x ] ].
+		[ CwPromise do: [ CwError signal: (String new: 1000 withAll: $x) ] ].
+		[
+			(CwResolver new
+				 resolve: (String new: 1000 withAll: $x);
+				 yourself) promise ].
+		[
+			(CwResolver new
+				 reject: (CwError message: (String new: 1000 withAll: $x));
+				 yourself) promise ].
+		[ CwError signal: (String new: 1000 withAll: $x) ] } do: [ :block |
+			| peer |
+			peer := self limited: [ :limits | limits maxWaitingBytes: 4000 ] to: block.
+			1 to: 3 do: [ :each | clientTransport send: '["push",["pipeline",0,[],[]]]' ].
+			self waitUntil: [ server isIdle ].
+			self assert: server isOpen.
+			clientTransport send: '["release",1,1]'.
+			clientTransport send: '["push",["pipeline",0,[],[]]]'.
+			self waitUntil: [ server isIdle ].
+			self assert: server isOpen.
+			1 to: 3 do: [ :each | clientTransport send: '["push",["pipeline",0,[],[]]]' ].
+			self waitUntil: [ peer texts isNotEmpty ].
+			self deny: server isOpen.
+			self assert: (peer texts last includesSubstring: 'bytes wait in memory') ]
+]
+
+{ #category : 'tests' }
 CwAttackTest >> testTooManyCallsOnAPromiseThatNeverComes [
 
 	| peer |
@@ -154,6 +290,26 @@ CwAttackTest >> testTooManyCallsOnAPromiseThatNeverComes [
 		        #( '["push",["pipeline",0,["hang"],[]]]' ) , ((1 to: 110) collect: [ :each | '["push",["pipeline",1,["more"],[]]]' ]).
 	self deny: server isOpen.
 	self assert: (peer texts last includesSubstring: 'calls wait.')
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testTooManyCallsOnObjectsOfTheOtherSide [
+	"The peer makes this side call it. Each result takes a place in the table of this side, and the calls that find none fail."
+
+	| peer |
+	peer := self limited: [ :limits | limits maxReferences: 3 ] to: [ :stub |
+			        | results |
+			        results := (1 to: 5) collect: [ :each | stub value: each ].
+			        results last fetch.
+			        results last wait ].
+	clientTransport send: '["push",["pipeline",0,[],[["export",-1]]]]'.
+	clientTransport send: '["pull",1]'.
+	self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: '["reject",1,' ] ].
+	self assert: (peer texts count: [ :each | each beginsWith: '["push"' ]) equals: 3.
+	self assert: (peer texts anySatisfy: [ :each |
+			 (each beginsWith: '["reject",1,') and: [ each includesSubstring: 'More than 3 references are held.' ] ]).
+	self assert: server importCount <= 5.
+	self assert: server isOpen
 ]
 
 { #category : 'tests' }

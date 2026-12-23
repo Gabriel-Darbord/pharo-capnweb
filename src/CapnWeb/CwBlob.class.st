@@ -3,6 +3,8 @@ I am a `Blob` of JavaScript: bytes and a media type.
 
 	CwBlob type: 'image/png' bytes: #[1 2 3]
 
+My bytes never change: I keep a copy, and `bytes` answers another one.
+
 On the wire my bytes go through a pipe, so only a session can send me. All of them are in memory: use a `CwReadableStream` for more than that.
 "
 Class {
@@ -25,9 +27,10 @@ CwBlob class >> bytes: aByteArray [
 
 { #category : 'instance creation' }
 CwBlob class >> type: aString bytes: aByteArray [
+	"The blob gets bytes of its own, as in JavaScript."
 
 	^ self new
-		  type: aString bytes: aByteArray;
+		  type: aString bytes: aByteArray copy;
 		  yourself
 ]
 
@@ -45,8 +48,9 @@ CwBlob >> acceptCapnWebVisitor: aVisitor [
 
 { #category : 'accessing' }
 CwBlob >> bytes [
+	"Answer a copy: a blob never changes."
 
-	^ bytes
+	^ bytes copy
 ]
 
 { #category : 'comparing' }
@@ -65,6 +69,12 @@ CwBlob >> printOn: aStream [
 		space;
 		print: bytes size;
 		nextPutAll: ' bytes)'
+]
+
+{ #category : 'accessing' }
+CwBlob >> readStream [
+
+	^ bytes readStream
 ]
 
 { #category : 'accessing' }

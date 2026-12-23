@@ -25,14 +25,14 @@ Class {
 CwSink >> enter: aCwPayload then: aBlock [
 	"Run aBlock, which answers a deferred, when aCwPayload is complete and everything before it is done."
 
-	| result previous own |
+	| result previous own completion |
 	(gate isNil and: [ aCwPayload isComplete ]) ifTrue: [ ^ aBlock value ].
 	result := CwDeferred new.
 	previous := gate ifNil: [ CwDeferred resolved: self ].
 	gate := own := CwDeferred new.
-	aCwPayload complete.
+	completion := aCwPayload completeFor: CwTurn executor.
 	previous whenSettled: [
-			aCwPayload complete
+			completion
 				whenResolved: [
 						result follow: aBlock value.
 						self open: own ]

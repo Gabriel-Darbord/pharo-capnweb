@@ -111,6 +111,7 @@ CwRequest >> options [
 CwRequest >> postCopy [
 
 	super postCopy.
+	url := url copy.
 	options := options copy
 ]
 

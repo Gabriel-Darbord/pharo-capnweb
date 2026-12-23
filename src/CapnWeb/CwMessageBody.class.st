@@ -51,7 +51,7 @@ CwMessageBody >> contents [
 	(body isKindOf: CwReadableStream) ifTrue: [ body := body bytes ].
 	body ifNil: [ ^ #[  ] ].
 	^ body isString
-		  ifTrue: [ body utf8Encoded ]
+		  ifTrue: [ body asCapnWebUtf8 ]
 		  ifFalse: [ body asByteArray ]
 ]
 

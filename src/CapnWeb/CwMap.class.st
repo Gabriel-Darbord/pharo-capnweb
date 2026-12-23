@@ -8,6 +8,8 @@ A plain object of JavaScript has only strings as keys, and is an `OrderedDiction
 		at: 2 put: 'two';
 		yourself
 
+I compare two keys as JavaScript does: a text by its characters, a number by its value, and everything else by identity. A bigint is never the same as a number. So `at:` finds an array or a date only if it gets the same object.
+
 I look for a key one by one. If I am large, use what `asDictionary` answers.
 "
 Class {
@@ -20,6 +22,25 @@ Class {
 	#package : 'CapnWeb',
 	#tag : 'Values'
 }
+
+{ #category : 'comparing' }
+CwMap class >> is: anObject sameKeyAs: anotherObject [
+	"Compare two keys as a `Map` of JavaScript does: a text by its characters, a number by its value, and everything else by identity. A bigint and a number are never the same."
+
+	anObject == anotherObject ifTrue: [ ^ true ].
+	(anObject isString and: [ anotherObject isString ]) ifTrue: [ ^ anObject asString = anotherObject asString ].
+	(self isBigInt: anObject) ifTrue: [ ^ (self isBigInt: anotherObject) and: [ anObject asInteger = anotherObject asInteger ] ].
+	(self isBigInt: anotherObject) ifTrue: [ ^ false ].
+	^ anObject isNumber and: [
+		  anotherObject isNumber and: [ anObject = anotherObject or: [ anObject isNaN and: [ anotherObject isNaN ] ] ] ]
+]
+
+{ #category : 'comparing' }
+CwMap class >> isBigInt: anObject [
+	"An integer that no number of JavaScript can hold arrives there as a bigint."
+
+	^ (anObject isKindOf: CwBigInt) or: [ anObject isInteger and: [ anObject abs > 9007199254740991 ] ]
+]
 
 { #category : 'instance creation' }
 CwMap class >> withAll: aCollectionOfAssociations [
@@ -44,14 +65,14 @@ CwMap >> acceptCapnWebVisitor: aVisitor [
 
 { #category : 'adding' }
 CwMap >> add: anAssociation [
-	"Add an entry at the end, even if an equal key is there. Two arrays with the same elements are two keys in JavaScript."
+	"Add an entry at the end, without a look at the keys that are there. So this is fast. `at:put:` replaces the entry with the same key."
 
 	^ associations add: anAssociation
 ]
 
 { #category : 'converting' }
 CwMap >> asDictionary [
-	"Of two equal keys, the last one wins."
+	"A dictionary of Pharo compares its keys with `=`. Of two equal keys, the last one wins."
 
 	| dictionary |
 	dictionary := OrderedDictionary new.
@@ -74,13 +95,16 @@ CwMap >> at: aKey [
 { #category : 'accessing' }
 CwMap >> at: aKey ifAbsent: aBlock [
 
-	^ (associations detect: [ :each | each key = aKey ] ifNone: [ ^ aBlock value ]) value
+	^ (associations detect: [ :each | self class is: each key sameKeyAs: aKey ] ifNone: [ ^ aBlock value ]) value
 ]
 
 { #category : 'accessing' }
 CwMap >> at: aKey put: anObject [
 
-	associations detect: [ :each | each key = aKey ] ifFound: [ :each | each value: anObject ] ifNone: [ self add: aKey -> anObject ].
+	associations
+		detect: [ :each | self class is: each key sameKeyAs: aKey ]
+		ifFound: [ :each | each value: anObject ]
+		ifNone: [ self add: aKey -> anObject ].
 	^ anObject
 ]
 
@@ -93,7 +117,7 @@ CwMap >> hash [
 { #category : 'testing' }
 CwMap >> includesKey: anObject [
 
-	^ associations anySatisfy: [ :each | each key = anObject ]
+	^ associations anySatisfy: [ :each | self class is: each key sameKeyAs: anObject ]
 ]
 
 { #category : 'initialization' }

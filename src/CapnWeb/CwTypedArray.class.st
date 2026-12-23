@@ -126,6 +126,13 @@ CwTypedArray >> isSigned [
 	^ #( 'Int8Array' 'Int16Array' 'Int32Array' 'BigInt64Array' ) includes: typeName
 ]
 
+{ #category : 'copying' }
+CwTypedArray >> postCopy [
+
+	super postCopy.
+	bytes := bytes copy
+]
+
 { #category : 'printing' }
 CwTypedArray >> printOn: aStream [
 

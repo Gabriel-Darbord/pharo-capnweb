@@ -52,6 +52,55 @@ CwBatchTest >> testCallAfterTheRequestFails [
 ]
 
 { #category : 'tests' }
+CwBatchTest >> testCallThatNobodyWaitsForRunsToItsEnd [
+	"The answer does not wait for it, and the session does not end before it."
+
+	| heard slow |
+	heard := OrderedCollection new.
+	self connectTo: [ :x |
+			x = 1
+				ifTrue: [
+						slow := CwResolver new.
+						slow promise ]
+				ifFalse: [ heard add: x ] ].
+	self
+		assert: (self batch: [ :each |
+					 each value: { (each value: 1) }.
+					 each value: 2 ])
+		equals: 2.
+	self assert: heard asArray equals: #( 2 ).
+	self assert: delegate sessions size equals: 1.
+	slow resolve: 3.
+	self waitUntil: [ delegate sessions isEmpty ].
+	self assertEmpty: delegate sessions.
+	self assert: heard asArray equals: #( 2 #( 3 ) )
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testCallsWithoutAWaiterRunToo [
+	"Only the first result is asked for. The calls after it still have their turn, in their order, and so has one that needs the results of others."
+
+	| heard |
+	heard := OrderedCollection new.
+	self connectTo: [ :x | heard add: x ].
+	self
+		assert: (self batch: [ :each |
+					 | first |
+					 first := each value: 1.
+					 2 to: 5 do: [ :x | each value: x ].
+					 first ])
+		equals: 1.
+	self assert: heard asArray equals: #( 1 2 3 4 5 ).
+	heard removeAll.
+	self batch: [ :each |
+			| first |
+			first := each value: 1.
+			(1 to: 5) inject: first into: [ :last :x | each value: last ].
+			first ].
+	self assert: heard asArray equals: #( 1 1 1 1 1 1 )
+]
+
+{ #category : 'tests' }
 CwBatchTest >> testDependentCallsTakeOneRequest [
 
 	| result |

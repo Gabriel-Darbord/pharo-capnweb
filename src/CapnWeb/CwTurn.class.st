@@ -25,6 +25,15 @@ Class {
 	#tag : 'Turns'
 }
 
+{ #category : 'errors' }
+CwTurn class >> attempt: aBlock [
+	"Run aBlock. An error in it must not keep the steps after it from running. Nothing in the library should signal one here."
+
+	aBlock
+		on: Error
+		do: [ :error | self report: error ]
+]
+
 { #category : 'running' }
 CwTurn class >> do: aBlock [
 	"Run aBlock in a turn, then everything that it left for later, and answer its value. Inside of a turn, just run it."
@@ -91,15 +100,12 @@ CwTurn class >> report: anError [
 
 { #category : 'private' }
 CwTurn class >> runTasks [
-	"An error of one task must not keep the others from running. Nothing in the library should signal one here."
 
 	[ tasks isEmpty ] whileFalse: [
 			| task |
 			task := tasks removeFirst.
 			executor := task key.
-			[ task value value ]
-				on: Error
-				do: [ :error | self report: error ] ]
+			self attempt: task value ]
 ]
 
 { #category : 'private' }

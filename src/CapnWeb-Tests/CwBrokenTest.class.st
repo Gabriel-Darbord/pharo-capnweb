@@ -145,3 +145,22 @@ CwBrokenTest >> testReleaseByAnEarlierBlock [
 	self settle.
 	self assert: log asArray equals: #( 'counter' )
 ]
+
+{ #category : 'tests' }
+CwBrokenTest >> testTransportThatFailsAtTheEnd [
+	"The session still forgets everything, and who waits learns the reason."
+
+	| counter waiting |
+	counter := CwTestCounter from: 1.
+	self connectTo: [ :x | CwResolver new promise ].
+	waiting := api value: counter.
+	waiting fetch.
+	self waitUntil: [ server importCount = 2 ].
+	clientTransport whenAborted: [ self error: 'The transport is broken' ].
+	client abort: (CwError message: 'enough').
+	self should: [ self wait: waiting ] fail: 'Error' with: 'enough'.
+	self assert: client importCount equals: 0.
+	self assert: client exportCount equals: 0.
+	self waitUntil: [ counter isGone ].
+	self assert: counter isGone
+]

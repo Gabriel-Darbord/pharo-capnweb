@@ -16,7 +16,8 @@ Class {
 		'session',
 		'log',
 		'isOpen',
-		'held'
+		'held',
+		'abortBlock'
 	],
 	#category : 'CapnWeb-Tests-Support',
 	#package : 'CapnWeb-Tests',
@@ -41,7 +42,8 @@ CwMemoryTransport >> abort: aCwError [
 	"What is on its way still arrives. Then the other side hears that nothing more will come."
 
 	isOpen := false.
-	CwTurn later: [ peer lost ]
+	CwTurn later: [ peer lost ].
+	abortBlock value
 ]
 
 { #category : 'sending' }
@@ -63,7 +65,8 @@ CwMemoryTransport >> initialize [
 
 	super initialize.
 	log := OrderedCollection new.
-	isOpen := true
+	isOpen := true.
+	abortBlock := [ ]
 ]
 
 { #category : 'testing' }
@@ -124,4 +127,11 @@ CwMemoryTransport >> send: aString [
 CwMemoryTransport >> session: aCwSession [
 
 	session := aCwSession
+]
+
+{ #category : 'initialization' }
+CwMemoryTransport >> whenAborted: aBlock [
+	"aBlock may do what no transport should do."
+
+	abortBlock := aBlock
 ]

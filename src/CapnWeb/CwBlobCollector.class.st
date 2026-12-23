@@ -58,7 +58,9 @@ CwBlobCollector >> finish [
 
 	| payload |
 	payload := CwPayload new
-		           value: (CwBlob type: type bytes: bytes contents);
+		           value: (CwBlob new
+				            type: type bytes: bytes contents;
+				            yourself);
 		           hold: holding;
 		           yourself.
 	holding release.

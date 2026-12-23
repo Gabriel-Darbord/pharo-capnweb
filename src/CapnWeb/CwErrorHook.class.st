@@ -1,11 +1,14 @@
 "
 I stand for something that failed. Whatever is called on me fails with the same error.
+
+If I am the result of a call, `holding` counts the memory of the error until the other side gives me back.
 "
 Class {
 	#name : 'CwErrorHook',
 	#superclass : 'CwHook',
 	#instVars : [
-		'error'
+		'error',
+		'holding'
 	],
 	#category : 'CapnWeb-Hooks',
 	#package : 'CapnWeb',
@@ -17,6 +20,15 @@ CwErrorHook class >> error: aCwError [
 
 	^ self new
 		  error: aCwError;
+		  yourself
+]
+
+{ #category : 'instance creation' }
+CwErrorHook class >> error: aCwError countedFor: aCwExecutor [
+	"Answer a hook for the result of a call that failed, which waits in memory for the other side of aCwExecutor."
+
+	^ (self error: aCwError)
+		  countFor: aCwExecutor;
 		  yourself
 ]
 
@@ -35,9 +47,22 @@ CwErrorHook >> callPath: anArray with: aCwPayload [
 ]
 
 { #category : 'references' }
+CwErrorHook >> countFor: aCwExecutor [
+	"Count the memory of my error. If it is too much, aCwExecutor ends the session itself, and I stay what I am."
+
+	self holding: aCwExecutor newHolding.
+	[ holding add: (CwPayload copying: error) release size ]
+		on: CwError
+		do: [ :ignored |  ]
+]
+
+{ #category : 'references' }
 CwErrorHook >> dup [
 
-	^ self class error: error
+	^ self class new
+		  error: error;
+		  holding: holding;
+		  yourself
 ]
 
 { #category : 'accessing' }
@@ -50,6 +75,14 @@ CwErrorHook >> error: aCwError [
 CwErrorHook >> getPath: anArray [
 
 	^ self dup
+]
+
+{ #category : 'accessing' }
+CwErrorHook >> holding: aCwHoldingOrNil [
+	"What counts the memory of my error, if it is the result of a call."
+
+	holding := aCwHoldingOrNil.
+	holding ifNotNil: [ holding retain ]
 ]
 
 { #category : 'calling' }
@@ -67,9 +100,8 @@ CwErrorHook >> pull [
 
 { #category : 'private' }
 CwErrorHook >> releaseOnce [
-	"I hold nothing."
 
-	
+	holding ifNotNil: [ holding release ]
 ]
 
 { #category : 'references' }

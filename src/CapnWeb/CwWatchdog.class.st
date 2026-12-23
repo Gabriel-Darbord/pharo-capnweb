@@ -1,5 +1,5 @@
 "
-I stop the calls that take too long. There is one of me in the image, `CwWatchdog default`.
+I stop the calls that take too long, and other waits, see `CwDeadline`. There is one of me in the image, `CwWatchdog default`.
 
 I have a process of a high priority, which sleeps until the next deadline. It exists only as long as there is a call to watch.
 "

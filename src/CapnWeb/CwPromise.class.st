@@ -33,19 +33,20 @@ Class {
 
 { #category : 'instance creation' }
 CwPromise class >> do: aBlock [
-	"Answer a promise for the value of aBlock, which runs in a process of its own.
+	"Run aBlock in a process of its own, and answer a promise for its value. It is a call on this side:
 
 		(CwPromise do: [ 1 second wait. 42 ]) wait
 
-	An exposed method that takes long can answer me, and the other calls of its session go on. No time limit ends aBlock, and it runs to its end even if the session is over."
+	An exposed method that takes long can answer me, and the other calls of its session go on. No time limit ends aBlock, and it runs to its end even if the session is over. Its value counts as what the method answers itself."
 
 	^ CwTurn do: [
-			  | deferred |
+			  | deferred owner |
 			  deferred := CwDeferred new.
+			  owner := CwTurn executor.
 			  CwExecutor unlimited
-				  perform: [ CwCopier new copyAnswer: aBlock value arguments: CwPayload empty ]
+				  perform: [ (CwCopier new copyAnswer: aBlock value arguments: CwPayload empty) countFor: owner ]
 				  then: [ :payload | deferred resolve: (CwValueHook payload: payload) ]
-				  failing: [ :error | deferred reject: error ].
+				  failing: [ :error | deferred resolve: (CwErrorHook error: error countedFor: owner) ].
 			  self hook: (CwPromiseHook on: deferred) ]
 ]
 

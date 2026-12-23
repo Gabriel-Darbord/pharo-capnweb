@@ -1,7 +1,7 @@
 "
 I am a `Set` of JavaScript. I keep the order of my elements, as it does, and I never merge two of them.
 
-A `Set` of Pharo merges what is equal, and two arrays with the same elements are equal in Pharo but are two elements in JavaScript. So a set that arrives is one of me. A `Set` of Pharo can be sent as it is.
+A `Set` of Pharo merges what is equal, and two arrays with the same elements are equal in Pharo but are two elements in JavaScript. So a set that arrives is one of me. `includes:` and `remove:` compare as the keys of a `CwMap` do. A `Set` of Pharo can be sent as it is.
 
 	(CwSet withAll: #(1 2)) asSet
 "
@@ -59,6 +59,12 @@ CwSet >> hash [
 	^ elements hash
 ]
 
+{ #category : 'testing' }
+CwSet >> includes: anObject [
+
+	^ elements anySatisfy: [ :each | CwMap is: each sameKeyAs: anObject ]
+]
+
 { #category : 'initialization' }
 CwSet >> initialize [
 
@@ -76,7 +82,10 @@ CwSet >> postCopy [
 { #category : 'removing' }
 CwSet >> remove: anObject ifAbsent: aBlock [
 
-	^ elements remove: anObject ifAbsent: aBlock
+	| index |
+	index := elements findFirst: [ :each | CwMap is: each sameKeyAs: anObject ].
+	index = 0 ifTrue: [ ^ aBlock value ].
+	^ elements removeAt: index
 ]
 
 { #category : 'accessing' }

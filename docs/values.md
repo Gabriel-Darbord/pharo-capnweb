@@ -45,8 +45,9 @@ CapnWeb deserialize: '[[1,"two",null]]'.       "#(1 'two' nil)"
 - **`3.0` comes back as `3`.** JSON and JavaScript have only one kind of number.
 - **A date keeps its milliseconds.** What is below a millisecond is lost, and so is the offset of the time zone. JavaScript has neither.
 - **A regular expression only holds its source and its flags.** The expressions of Pharo have another syntax, and a wrong match is worse than none.
-- **A typed array keeps the name of its class** with its bytes. `elements` answers the numbers.
+- **A typed array keeps the name of its class** with its bytes. `elements` answers the numbers. What you change in its bytes changes no copy of it.
 - **A set that arrives is a `CwSet`.** A `Set` of Pharo would merge two arrays with equal elements, which are two elements in JavaScript. `asSet` converts it.
+- **A `CwMap` compares its keys as JavaScript does.** A text is compared by its characters and a number by its value, but an array, a date or another object only by identity. `5` and `5n` are two keys. So `at:` with another array finds nothing. `asDictionary` answers a dictionary of Pharo, where equal keys are one. `includes:` of a `CwSet` compares in the same way.
 - **A URL keeps its exact text.** `ZnUrl` would decode it and write it in another way. `asZnUrl` converts it.
 - **Names of JavaScript, such as `constructor`, are plain keys in a dictionary.** The JavaScript library drops them, because they are dangerous there.
 

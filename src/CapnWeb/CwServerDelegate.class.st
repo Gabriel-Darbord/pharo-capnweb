@@ -12,7 +12,7 @@ To serve pages too, give me one address of a `ZnDefaultServerDelegate`:
 
 A browser lets any page of the web send requests to me, even if I listen on this machine only. So I refuse a request whose `Origin` is another site, unless `allowOrigin:` names it. A program that is no browser sends no `Origin`, and is not refused.
 
-`sessions` are the ones that are open now. `close` ends them all.
+`sessions` are the ones that are open now. The session of a POST request may stay open after the answer, until its last call is at its end. `close` ends them all.
 "
 Class {
 	#name : 'CwServerDelegate',
@@ -42,6 +42,12 @@ CwServerDelegate class >> mainFrom: aBlock [
 	^ self new
 		  mainFrom: aBlock;
 		  yourself
+]
+
+{ #category : 'private' }
+CwServerDelegate >> add: aCwSession [
+
+	CwTurn do: [ sessions add: aCwSession ]
 ]
 
 { #category : 'options' }
@@ -74,7 +80,9 @@ CwServerDelegate >> answerBatch: aZnRequest [
 
 	| batch text |
 	batch := CwBatchAnswer main: (mainBlock cull: aZnRequest) options: options.
-	self keep: batch session during: [ text := batch answerTo: (batch textIn: aZnRequest entity) ].
+	self add: batch session.
+	[ text := batch answerTo: (batch textIn: aZnRequest entity) ] ifCurtailed: [ self end: batch session ].
+	self finish: batch session.
 	^ ZnResponse ok: (ZnEntity text: text)
 ]
 
@@ -83,6 +91,23 @@ CwServerDelegate >> close [
 	"End all sessions that are open."
 
 	self sessions do: [ :each | each close ]
+]
+
+{ #category : 'private' }
+CwServerDelegate >> end: aCwSession [
+
+	aCwSession closed: (CwError message: 'The connection is closed.').
+	CwTurn do: [ sessions remove: aCwSession ifAbsent: [ ] ]
+]
+
+{ #category : 'private' }
+CwServerDelegate >> finish: aCwSession [
+	"The answer of a batch does not wait for a call whose result the client did not ask for. Such a call still goes on to its end, as it does in JavaScript, and has `batchTimeout` for it."
+
+	(aCwSession isOpen not or: [ aCwSession waitUntilFinished: 0 seconds ]) ifTrue: [ ^ self end: aCwSession ].
+	[ [ aCwSession waitUntilFinished: options limits batchTimeout ] ensure: [ self end: aCwSession ] ]
+		forkAt: Processor activePriority
+		named: 'Cap''n Web batch'
 ]
 
 { #category : 'handling' }
@@ -122,16 +147,6 @@ CwServerDelegate >> isForm: aZnRequest [
 			  {
 				  ZnMimeType applicationFormUrlEncoded.
 				  ZnMimeType multiPartFormData } anySatisfy: [ :each | aZnRequest entity contentType matches: each ] ]
-]
-
-{ #category : 'private' }
-CwServerDelegate >> keep: aCwSession during: aBlock [
-	"aCwSession is one of mine as long as aBlock runs, and is over afterwards, whatever happens."
-
-	CwTurn do: [ sessions add: aCwSession ].
-	aBlock ensure: [
-			aCwSession closed: (CwError message: 'The connection is closed.').
-			CwTurn do: [ sessions remove: aCwSession ifAbsent: [ ] ] ]
 ]
 
 { #category : 'accessing' }
@@ -187,9 +202,10 @@ CwServerDelegate >> serve: anObject on: aStream [
 	| transport session |
 	transport := CwWebSocketTransport serveOn: aStream main: anObject options: options.
 	session := transport session.
-	self keep: session during: [
-			session run: [ connectBlock cull: session remoteMain ].
-			transport run ]
+	self add: session.
+	[
+		session run: [ connectBlock cull: session remoteMain ].
+		transport run ] ensure: [ self end: session ]
 ]
 
 { #category : 'accessing' }

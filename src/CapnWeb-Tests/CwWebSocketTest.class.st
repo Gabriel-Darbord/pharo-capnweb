@@ -33,6 +33,30 @@ CwWebSocketTest >> isIdle [
 ]
 
 { #category : 'tests' }
+CwWebSocketTest >> testAbortWithHalfACharacter [
+	"JSON can carry the half of a pair that JavaScript makes of one character, and UTF-8 cannot. The session ends as with any other reason."
+
+	| socket session |
+	self connectTo: CwVault new options: self strictOptions.
+	socket := self openSocket.
+	self waitUntil: [ delegate sessions size = 2 ].
+	session := delegate sessions detect: [ :each | each ~~ server ].
+	socket
+		sendText: '["push",["pipeline",0,["hang"],[]]]';
+		sendText: '["pull",1]'.
+	self waitUntil: [ session exportCount = 2 ].
+	socket sendText: '["abort",["error","Error","half \ud800"]]'.
+	self should: [ [ socket readMessage ] repeat ] raise: ZnWebSocketClosed withExceptionDo: [ :error |
+			self assert: error code equals: 3000.
+			self assert: error reason equals: 'half ' , 16rFFFD asCharacter asString ].
+	self waitUntil: [ delegate sessions size = 1 ].
+	self assert: delegate sessions asArray equals: { server }.
+	self assert: session exportCount equals: 0.
+	self assert: session importCount equals: 0.
+	self assert: session isIdle
+]
+
+{ #category : 'tests' }
 CwWebSocketTest >> testAttacks [
 	"Each one has a connection of its own. The first client keeps its session all the time."
 

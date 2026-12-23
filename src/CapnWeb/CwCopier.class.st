@@ -7,7 +7,7 @@ The copy has fewer kinds of values than the original: every sequence is an `Arra
 
 A stub in the value stays with the application, and the copy holds a reference of its own. It is different for the answer of an exposed method: a stub that is answered goes to the caller for good. Only if it came in the `arguments` of the same call it is copied, because these are released at the end of the call.
 
-If `isMetered` is true I work for the other side, and count what I copy.
+`copiedSize` is about how much memory the copy takes, which its payload then knows. If `isMetered` is true I work for the other side: the executor of the current turn counts that memory, and my work.
 "
 Class {
 	#name : 'CwCopier',
@@ -38,9 +38,9 @@ CwCopier >> copy: anObject [
 
 	payload := CwPayload new.
 	placer := [ :key :value | payload value: value ].
-	[
-		payload value: (self visit: anObject).
-		self holdCopied ] ifCurtailed: [ payload release ].
+	[ payload value: (self visit: anObject) ] ifCurtailed: [ payload release ].
+	payload size: copiedSize.
+	isMetered ifTrue: [ payload countFor: CwTurn executor ].
 	^ payload
 ]
 
@@ -54,14 +54,11 @@ CwCopier >> copyAnswer: anObject arguments: aCwPayload [
 ]
 
 { #category : 'private' }
-CwCopier >> holdCopied [
-	"What I copy for the other side takes memory, as the message did from which it comes."
+CwCopier >> count: aCollection [
+	"Answer aCollection. What I copy takes about as much memory as it has elements, and more only for wide strings."
 
-	| holding |
-	copiedSize = 0 ifTrue: [ ^ self ].
-	holding := CwTurn executor newHolding.
-	payload hold: holding.
-	holding add: copiedSize
+	copiedSize := copiedSize + aCollection size.
+	^ aCollection
 ]
 
 { #category : 'private' }
@@ -95,7 +92,7 @@ CwCopier >> isMetered: aBoolean [
 CwCopier >> keyOf: anAssociation [
 
 	^ anAssociation key isString
-		  ifTrue: [ anAssociation key asString ]
+		  ifTrue: [ (self count: anAssociation key) asString copy ]
 		  ifFalse: [ CwError typeError: 'Cannot serialize a dictionary with a key that is not a string. Use a CwMap.' ]
 ]
 
@@ -118,9 +115,8 @@ CwCopier >> signalTooDeep [
 { #category : 'private' }
 CwCopier >> spendFor: aCollection [
 
-	isMetered ifFalse: [ ^ self ].
-	copiedSize := copiedSize + aCollection size.
-	CwTurn executor spend: aCollection size // 16
+	self count: aCollection.
+	isMetered ifTrue: [ CwTurn executor spend: aCollection size // 16 ]
 ]
 
 { #category : 'private' }
@@ -135,7 +131,9 @@ CwCopier >> takes: aCwStub [
 
 { #category : 'visiting' }
 CwCopier >> visit: anObject [
+	"Each value takes at least the place of a reference."
 
+	copiedSize := copiedSize + 8.
 	isMetered ifTrue: [ CwTurn executor spend: 1 ].
 	^ super visit: anObject
 ]
@@ -151,8 +149,7 @@ CwCopier >> visitBlob: aCwBlob [
 	"The bytes of a blob never change, so there is no need for a copy. They stay in memory because of me, though."
 
 	placer ifNil: [ CwError typeError: ('Cannot serialize a Blob as {1}.' format: { place }) ].
-	isMetered ifTrue: [ copiedSize := copiedSize + aCwBlob size ].
-	^ aCwBlob
+	^ self count: aCwBlob
 ]
 
 { #category : 'visiting' }
@@ -207,6 +204,7 @@ CwCopier >> visitException: anException [
 
 	| error result putter |
 	error := anException asCapnWebError.
+	self count: error messageText.
 	result := error withoutProperties.
 	putter := [ :key :value | result propertyAt: key put: value ].
 	error properties keysAndValuesDo: [ :key :value | self visitProperty: value at: key placer: putter ].
@@ -222,12 +220,14 @@ CwCopier >> visitFloat: aFloat [
 { #category : 'visiting' }
 CwCopier >> visitHeaders: aCwHeaders [
 
+	aCwHeaders pairs do: [ :each | each do: [ :text | self count: text ] ].
 	^ aCwHeaders copy
 ]
 
 { #category : 'visiting' }
 CwCopier >> visitInteger: anInteger [
 
+	copiedSize := copiedSize + anInteger bytesCount.
 	^ anInteger
 ]
 
@@ -306,6 +306,7 @@ CwCopier >> visitReadable: aCwReadableStream [
 { #category : 'visiting' }
 CwCopier >> visitRegExp: aCwRegExp [
 
+	self count: aCwRegExp source.
 	^ aCwRegExp
 ]
 
@@ -314,8 +315,11 @@ CwCopier >> visitRequest: aCwRequest [
 
 	| result |
 	result := aCwRequest copy.
-	(CwUrl text: result url asString) isAbsolute ifFalse: [ CwError typeError: 'Invalid URL. A URL without a scheme cannot be sent.' ].
-	result body: (self visitBody: aCwRequest body).
+	(CwUrl text: (self count: result url asString)) isAbsolute ifFalse: [
+		CwError typeError: 'Invalid URL. A URL without a scheme cannot be sent.' ].
+	result
+		headers: (self visitHeaders: aCwRequest headers);
+		body: (self visitBody: aCwRequest body).
 	^ result
 ]
 
@@ -323,6 +327,7 @@ CwCopier >> visitRequest: aCwRequest [
 CwCopier >> visitResponse: aCwResponse [
 
 	^ aCwResponse copy
+		  headers: (self visitHeaders: aCwResponse headers);
 		  body: (self visitBody: aCwResponse body);
 		  yourself
 ]
@@ -355,7 +360,8 @@ CwCopier >> visitStub: aCwStub [
 { #category : 'visiting' }
 CwCopier >> visitTypedArray: aCwTypedArray [
 
-	^ aCwTypedArray
+	self spendFor: aCwTypedArray bytes.
+	^ aCwTypedArray copy
 ]
 
 { #category : 'visiting' }
@@ -367,9 +373,9 @@ CwCopier >> visitUndefined: aCwUndefined [
 { #category : 'visiting' }
 CwCopier >> visitUrl: aCwUrl [
 
-	^ aCwUrl isAbsolute
-		  ifTrue: [ aCwUrl ]
-		  ifFalse: [ CwError typeError: 'Invalid URL. A URL without a scheme cannot be sent.' ]
+	aCwUrl isAbsolute ifFalse: [ CwError typeError: 'Invalid URL. A URL without a scheme cannot be sent.' ].
+	self count: aCwUrl text.
+	^ aCwUrl copy
 ]
 
 { #category : 'visiting' }

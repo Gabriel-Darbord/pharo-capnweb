@@ -26,7 +26,7 @@ CwChunkBytes >> visitBytes: aByteArray [
 { #category : 'visiting' }
 CwChunkBytes >> visitString: aString [
 
-	^ aString utf8Encoded
+	^ aString asCapnWebUtf8
 ]
 
 { #category : 'visiting' }

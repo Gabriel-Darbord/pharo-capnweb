@@ -30,6 +30,13 @@ CwChunkSource >> cancel: anError [
 ]
 
 { #category : 'reading' }
+CwChunkSource >> chunkPayload [
+	"What is in a chunk belongs to the application, so there is nothing to give back."
+
+	^ CwPayload empty
+]
+
+{ #category : 'reading' }
 CwChunkSource >> nextOr: aBlock [
 	"Answer the next chunk, or the value of aBlock at the end."
 
@@ -37,13 +44,6 @@ CwChunkSource >> nextOr: aBlock [
 			stream close.
 			^ aBlock value ].
 	^ chunkSize ifNil: [ stream next ] ifNotNil: [ stream next: chunkSize ]
-]
-
-{ #category : 'reading' }
-CwChunkSource >> releaseChunk [
-	"What is in a chunk belongs to the application."
-
-	
 ]
 
 { #category : 'initialization' }

@@ -3,7 +3,7 @@ I am the content of one message: the arguments of a call, or its result.
 
 My `value` belongs to me. It shares nothing with the objects of the application, because the two sides of a call must not change the same collection, and because I put results into it.
 
-`hooks` are the references that my value holds, which I give back when I am released. `promises` are the places in my value where a result is still missing, as `CwMissingPart`s. `complete` waits for all of them, and puts the results in their places. `completion` is the `CwDeferred` that it answers.
+`hooks` are the references that my value holds, which I give back when I am released. `holdings` count its memory until then, and `size` is about how much it is. `promises` are the places in my value where a result is still missing, as `CwMissingPart`s. `complete` waits for all of them, and puts the results in their places. `completion` is the `CwDeferred` that it answers.
 "
 Class {
 	#name : 'CwPayload',
@@ -13,7 +13,8 @@ Class {
 		'promises',
 		'completion',
 		'hooks',
-		'holdings'
+		'holdings',
+		'size'
 	],
 	#category : 'CapnWeb-Messages',
 	#package : 'CapnWeb',
@@ -75,6 +76,29 @@ CwPayload >> complete [
 	completion := CwDeferred new.
 	self fillMissingParts.
 	^ completion
+]
+
+{ #category : 'completing' }
+CwPayload >> completeFor: aCwExecutor [
+	"The same as `complete`, but a call of aCwExecutor waits for it, and may not wait for ever."
+
+	| limit |
+	self complete isSettled ifTrue: [ ^ completion ].
+	aCwExecutor callTimeout ifNil: [ ^ completion ].
+	limit := CwDeadline after: aCwExecutor callTimeout do: [ completion reject: aCwExecutor timeoutError ].
+	completion whenSettled: [ limit cancel ].
+	^ completion
+]
+
+{ #category : 'references' }
+CwPayload >> countFor: aCwExecutor [
+	"Answer me. My value waits in memory for the other side of aCwExecutor until I am released. If that is too much, release me and signal an error."
+
+	CwTurn do: [
+			| holding |
+			holding := aCwExecutor newHolding.
+			self hold: holding.
+			[ holding add: size ] ifCurtailed: [ self release ] ]
 ]
 
 { #category : 'copying' }
@@ -141,7 +165,8 @@ CwPayload >> initialize [
 	super initialize.
 	hooks := OrderedCollection new.
 	promises := OrderedCollection new.
-	holdings := OrderedCollection new
+	holdings := OrderedCollection new.
+	size := 0
 ]
 
 { #category : 'testing' }
@@ -212,6 +237,19 @@ CwPayload >> releaseHook: aCwHook [
 
 	hooks remove: aCwHook ifAbsent: [ ^ self ].
 	aCwHook release
+]
+
+{ #category : 'accessing' }
+CwPayload >> size [
+	"Answer about how many bytes my value takes, without what was put into it later."
+
+	^ size
+]
+
+{ #category : 'accessing' }
+CwPayload >> size: anInteger [
+
+	size := anInteger
 ]
 
 { #category : 'references' }

@@ -39,6 +39,13 @@ CwPipe >> cancel: aCwError [
 	CwTurn do: [ (isClosed and: [ chunks isEmpty ]) ifFalse: [ self breakWith: aCwError ] ]
 ]
 
+{ #category : 'reading' }
+CwPipe >> chunkPayload [
+	"The payload of the chunk that I answered last. To release it gives back the stubs in the chunk."
+
+	^ taken ifNil: [ CwPayload empty ]
+]
+
 { #category : 'writing' }
 CwPipe >> fail: aReason [
 	"What nobody read by now is lost, as in JavaScript."
@@ -110,13 +117,6 @@ CwPipe >> read [
 	reader := CwDeferred new.
 	readers add: reader.
 	^ reader
-]
-
-{ #category : 'reading' }
-CwPipe >> releaseChunk [
-	"Give back the stubs in the chunk that I answered last."
-
-	taken ifNotNil: [ taken release ]
 ]
 
 { #category : 'writing' }
