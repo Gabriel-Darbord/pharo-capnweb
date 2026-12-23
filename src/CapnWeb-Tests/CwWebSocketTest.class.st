@@ -132,6 +132,15 @@ CwWebSocketTest >> testManyCallsInOrder [
 ]
 
 { #category : 'tests' }
+CwWebSocketTest >> testNoDelayBetweenCalls [
+	"A system that holds small messages back needs 40 milliseconds for each of these calls."
+
+	| time |
+	time := [ 50 timesRepeat: [ self wait: (api call: 'square' with: 2) ] ] timeToRun.
+	self assert: time < 1 second
+]
+
+{ #category : 'tests' }
 CwWebSocketTest >> testNobodyListens [
 
 	self should: [ CapnWeb connect: 'ws://127.0.0.1:1/' ] fail: 'Error' with: 'WebSocket connection failed'

@@ -99,15 +99,6 @@ CwWebSocketTransport >> destroy [
 ]
 
 { #category : 'private' }
-CwWebSocketTransport >> enlargeBuffers [
-	"The server of Zinc gives a socket buffers of 4 KB. With so little room, a process that writes a long message may wait for ever while another one waits to read from the same socket, as happens here all the time. It was seen on macOS, with nothing but sockets."
-
-	stream socket
-		setOption: 'SO_SNDBUF' value: self class bufferSize;
-		setOption: 'SO_RCVBUF' value: self class bufferSize
-]
-
-{ #category : 'private' }
 CwWebSocketTransport >> finish [
 	"The reader is at its end. Let the writer say goodbye."
 
@@ -176,6 +167,18 @@ CwWebSocketTransport >> peerClosed: aZnWebSocketFrame [
 ]
 
 { #category : 'private' }
+CwWebSocketTransport >> prepareSocket [
+	"Zinc is made for one request and one answer, and a session is not like that.
+	The system holds a small message back until the other side has confirmed the one before, which takes 40 milliseconds on Linux. `TCP_NODELAY` sends it at once.
+	The server of Zinc gives a socket buffers of 4 KB. With so little room, a process that writes a long message may wait for ever while another one waits to read from the same socket, as happens here all the time. It was seen on macOS, with nothing but sockets."
+
+	stream socket
+		setOption: 'TCP_NODELAY' value: 1;
+		setOption: 'SO_SNDBUF' value: self class bufferSize;
+		setOption: 'SO_RCVBUF' value: self class bufferSize
+]
+
+{ #category : 'private' }
 CwWebSocketTransport >> queue: aZnWebSocketFrame [
 
 	CwTurn do: [
@@ -229,7 +232,7 @@ CwWebSocketTransport >> run [
 	"Serve the connection in the current process, until it is closed."
 
 	stream timeout: session limits maxSilence asMilliSeconds / 1000.
-	self enlargeBuffers.
+	self prepareSocket.
 	[ self writeFrames ] forkAt: Processor activePriority named: 'Cap''n Web writer'.
 	[
 		[ self readMessagesSafely ]

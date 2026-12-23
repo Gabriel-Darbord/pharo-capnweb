@@ -12,6 +12,13 @@ Class {
 	#tag : 'Interop'
 }
 
+{ #category : 'accessing' }
+CwScenarioTest >> defaultTimeLimit [
+	"One test plays all scenarios, and some of them wait on purpose."
+
+	^ 1 minute
+]
+
 { #category : 'running' }
 CwScenarioTest >> setUp [
 
