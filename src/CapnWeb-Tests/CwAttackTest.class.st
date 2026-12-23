@@ -157,12 +157,12 @@ CwAttackTest >> testErrorsOfTheOtherSideThatNobodyReleases [
 
 	#( '["push",["promise",{1}]]' '["push",["pipeline",0,[],[["promise",{1}]]]]' ) do: [ :call |
 			| peer reject |
-			peer := self limited: [ :limits | limits maxWaitingBytes: 4500 ] to: [ :x | x ].
+			peer := self limited: [ :limits | limits maxWaitingBytes: 45000 ] to: [ :x | x ].
 			reject := [ :id |
 				          clientTransport send: (call format: { id }).
 				          clientTransport send: ('["reject",{1},["error","Error","{2}"]]' format: {
 							           id.
-							           (String new: 1000 withAll: $x) }) ].
+							           (String new: 10000 withAll: $x) }) ].
 			#( -1 -2 -3 ) do: reject.
 			self waitUntil: [ server isIdle ].
 			self assert: server isOpen.
@@ -193,6 +193,38 @@ CwAttackTest >> testLimitsOfOneSession [
 			each value ifNil: [ self assert: server isOpen ] ifNotNil: [ :words |
 					self deny: server isOpen.
 					self assert: (server abortReason messageText includesSubstring: words) ] ]
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testManyRecordsWithTheDefaultLimits [
+	"A long message that a program may well send."
+
+	| records answer |
+	self connectTo: [ :each | each ].
+	records := (1 to: 10000) collect: [ :each |
+			           {
+				           ('id' -> each).
+				           ('name' -> 'Ada').
+				           ('tags' -> #( 'a' 'b' )) } asDictionary ].
+	answer := self wait: (api value: records).
+	self assert: (answer collect: [ :each | each at: 'id' ]) equals: (1 to: 10000) asArray.
+	self assert: (answer last at: 'tags') equals: #( 'a' 'b' )
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testManyValuesWithTheDefaultLimits [
+	"Such a text has room for eleven million empty dictionaries, which would take several gigabytes."
+
+	| peer text |
+	peer := self limited: [ :limits |  ] to: CwVault new.
+	text := String streamContents: [ :out |
+			        out nextPutAll: '["push",["pipeline",0,["echo"],[[['.
+			        400000 timesRepeat: [ out nextPutAll: '{},' ].
+			        out nextPutAll: '1]]]]]' ].
+	clientTransport send: text.
+	self waitUntil: [ peer texts isNotEmpty ].
+	self deny: server isOpen.
+	self assert: (peer texts last includesSubstring: '67108864 bytes wait in memory')
 ]
 
 { #category : 'tests' }
@@ -249,26 +281,26 @@ CwAttackTest >> testResultsThatNobodyReleases [
 	"What the methods answered waits in memory for the other side, whatever kind of value it is."
 
 	{
-		[ String new: 1000 withAll: $x ].
-		[ ByteArray new: 1000 ].
-		[ CwTypedArray type: 'Int8Array' bytes: (ByteArray new: 1000) ].
-		[ CwBlob bytes: (ByteArray new: 1000) ].
-		[ (1 to: 115) asArray ].
-		[ { ((String new: 1000 withAll: $k) -> 1) } asDictionary ].
-		[ 1 bitShift: 8000 ].
-		[ CwPromise do: [ String new: 1000 withAll: $x ] ].
-		[ CwPromise do: [ CwError signal: (String new: 1000 withAll: $x) ] ].
+		[ String new: 10000 withAll: $x ].
+		[ ByteArray new: 10000 ].
+		[ CwTypedArray type: 'Int8Array' bytes: (ByteArray new: 10000) ].
+		[ CwBlob bytes: (ByteArray new: 10000) ].
+		[ (1 to: 1150) asArray ].
+		[ { ((String new: 10000 withAll: $k) -> 1) } asDictionary ].
+		[ 1 bitShift: 80000 ].
+		[ CwPromise do: [ String new: 10000 withAll: $x ] ].
+		[ CwPromise do: [ CwError signal: (String new: 10000 withAll: $x) ] ].
 		[
 			(CwResolver new
-				 resolve: (String new: 1000 withAll: $x);
+				 resolve: (String new: 10000 withAll: $x);
 				 yourself) promise ].
 		[
 			(CwResolver new
-				 reject: (CwError message: (String new: 1000 withAll: $x));
+				 reject: (CwError message: (String new: 10000 withAll: $x));
 				 yourself) promise ].
-		[ CwError signal: (String new: 1000 withAll: $x) ] } do: [ :block |
+		[ CwError signal: (String new: 10000 withAll: $x) ] } do: [ :block |
 			| peer |
-			peer := self limited: [ :limits | limits maxWaitingBytes: 4000 ] to: block.
+			peer := self limited: [ :limits | limits maxWaitingBytes: 40000 ] to: block.
 			1 to: 3 do: [ :each | clientTransport send: '["push",["pipeline",0,[],[]]]' ].
 			self waitUntil: [ server isIdle ].
 			self assert: server isOpen.

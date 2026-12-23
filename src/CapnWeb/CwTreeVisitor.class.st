@@ -72,9 +72,15 @@ CwTreeVisitor >> visit: anObject at: aKey placer: aBlock [
 { #category : 'visiting' }
 CwTreeVisitor >> visitEach: aSequenceableCollection [
 
-	| result putter |
-	result := Array new: aSequenceableCollection size.
-	putter := [ :index :value | result at: index put: value ].
-	aSequenceableCollection withIndexDo: [ :each :index | result at: index put: (self visit: each at: index placer: putter) ].
-	^ result
+	^ self visitEach: aSequenceableCollection into: (Array new: aSequenceableCollection size)
+]
+
+{ #category : 'visiting' }
+CwTreeVisitor >> visitEach: aSequenceableCollection into: anArray [
+	"Both may be the same."
+
+	| putter |
+	putter := [ :index :value | anArray at: index put: value ].
+	aSequenceableCollection withIndexDo: [ :each :index | anArray at: index put: (self visit: each at: index placer: putter) ].
+	^ anArray
 ]

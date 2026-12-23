@@ -8,7 +8,7 @@ I say how much the other side of a session may ask for. A peer that goes beyond 
 
 `maxDepth`, `maxBigIntDigits` and `maxMessageSize` are those of the JavaScript library, with the same defaults. A message is measured in UTF-16 units, as there.
 
-The others are mine. `maxReferences` is how many calls and objects the other side may hold here, how many of its objects this side holds, and how many calls of this side may wait for a result. `maxWaitingCalls` is the number of calls that came and are not finished, `callTimeout` the time that one call may take, with the time in which it waits for its arguments. `maxSteps` is the work that one message may cause inside of the library, `maxWaitingBytes` what a session may keep in memory for the other side: messages that a slow peer has not taken, chunks that nobody reads, blobs that are not complete, the arguments of calls that are not finished, and the results and errors that the other side has not given back. `batchTimeout` is the time that one HTTP request may take with all its calls, and `maxSilence` the time after which a silent WebSocket is asked whether somebody is still there.
+The others are mine. `maxReferences` is how many calls and objects the other side may hold here, how many of its objects this side holds, and how many calls of this side may wait for a result. `maxWaitingCalls` is the number of calls that came and are not finished, `callTimeout` the time that one call may take, with the time in which it waits for its arguments. `maxSteps` is the work that one message may cause inside of the library, from the reading of its text on. `maxWaitingBytes` is what a session may keep in memory for the other side: the values of a message, messages that a slow peer has not taken, chunks that nobody reads, blobs that are not complete, the arguments of calls that are not finished, and the results and errors that the other side has not given back. `batchTimeout` is the time that one HTTP request may take with all its calls, and `maxSilence` the time after which a silent WebSocket is asked whether somebody is still there.
 "
 Class {
 	#name : 'CwLimits',
@@ -165,7 +165,7 @@ CwLimits >> maxSilence: aDuration [
 
 { #category : 'accessing' }
 CwLimits >> maxSteps [
-	"How much work one message may cause in the library itself. One step copies one value, or 16 characters or bytes, or runs one instruction of a `map`."
+	"How much work one message may cause in the library itself. One step reads or copies one value or one key, or 16 characters or bytes, or runs one instruction of a `map`. A long bigint takes thousands."
 
 	^ maxSteps
 ]
@@ -178,7 +178,7 @@ CwLimits >> maxSteps: anInteger [
 
 { #category : 'accessing' }
 CwLimits >> maxWaitingBytes [
-	"How much of the messages for a slow peer, or of a stream that nobody reads, may wait in memory."
+	"How much memory a session may take for the other side: messages for a slow peer, streams that nobody reads, and the values of one message."
 
 	^ maxWaitingBytes
 ]
@@ -200,4 +200,18 @@ CwLimits >> maxWaitingCalls [
 CwLimits >> maxWaitingCalls: anInteger [
 
 	maxWaitingCalls := anInteger
+]
+
+{ #category : 'errors' }
+CwLimits >> tooMuchMemory [
+	"Answer the error for a session that reached `maxWaitingBytes`."
+
+	^ CwError message: ('More than {1} bytes wait in memory.' format: { maxWaitingBytes })
+]
+
+{ #category : 'errors' }
+CwLimits >> tooMuchWork [
+	"Answer the error for a message that reached `maxSteps`."
+
+	^ CwError message: 'One message caused too much work.'
 ]

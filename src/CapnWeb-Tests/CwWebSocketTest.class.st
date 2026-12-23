@@ -73,6 +73,20 @@ CwWebSocketTest >> testAttacks [
 ]
 
 { #category : 'tests' }
+CwWebSocketTest >> testBuffersOfTheSocket [
+	"The system may give twice as much, but not megabytes, and not the four digits of Zinc."
+
+	| socket |
+	{
+		client.
+		server } do: [ :session |
+			socket := ((session instVarNamed: 'transport') instVarNamed: 'stream') socket.
+			self waitUntil: [ socket class = CwSocket ].
+			#( 'SO_SNDBUF' 'SO_RCVBUF' ) do: [ :option |
+				self assert: ((socket getOption: option) second between: 128 * 1024 and: 512 * 1024) ] ]
+]
+
+{ #category : 'tests' }
 CwWebSocketTest >> testCallbacks [
 
 	| result |
@@ -141,6 +155,20 @@ CwWebSocketTest >> testLongAndWideTexts [
 	text := String new: 100000 streamContents: [ :out | 1 to: 100000 do: [ :index | out nextPut: (index \\ 5000 + 32) asCharacter ] ].
 	self connectTo: [ :each | each ].
 	self assert: (self wait: (api value: text)) equals: text
+]
+
+{ #category : 'tests' }
+CwWebSocketTest >> testLongMessagesInBothDirections [
+	"Each side writes for a while, when another process of the same side waits to read."
+
+	| bytes first second |
+	bytes := ByteArray new: 2000000 withAll: 7.
+	self connectTo: [ :each | each ].
+	first := api value: bytes.
+	first fetch.
+	second := api value: bytes.
+	self assert: (first wait: 20 seconds) size equals: bytes size.
+	self assert: (second wait: 20 seconds) size equals: bytes size
 ]
 
 { #category : 'tests' }
@@ -234,12 +262,13 @@ CwWebSocketTest >> testSilentPeerIsAsked [
 
 { #category : 'tests' }
 CwWebSocketTest >> testSlowPeer [
-	"It asks for much and reads nothing."
+	"It asks for much and reads nothing. The session ends, and soon afterwards the connection."
 
 	| socket |
 	self connectTo: [ :each | String new: 1000000 withAll: $x ] options: (CwOptions new
 			 limits: (CwLimits new
 					  maxWaitingBytes: 5000000;
+					  maxSilence: 1 second;
 					  yourself);
 			 yourself).
 	socket := self openSocket.

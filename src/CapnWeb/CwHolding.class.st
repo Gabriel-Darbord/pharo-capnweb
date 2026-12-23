@@ -16,6 +16,41 @@ Class {
 	#tag : 'Turns'
 }
 
+{ #category : 'estimating' }
+CwHolding class >> sizeOfArray [
+	"About how many bytes an array takes, without its elements."
+
+	^ 16
+]
+
+{ #category : 'estimating' }
+CwHolding class >> sizeOfDictionary [
+	"About how many bytes an empty dictionary takes. The first entries find their place in it."
+
+	^ 280
+]
+
+{ #category : 'estimating' }
+CwHolding class >> sizeOfKey: aString [
+	"About how many bytes the entry of a dictionary takes, with its key and without its value."
+
+	^ (self sizeOfString: aString) + 24
+]
+
+{ #category : 'estimating' }
+CwHolding class >> sizeOfString: aString [
+	"About how many bytes a string takes. A character counts as one, as it does in the limit for the size of a message."
+
+	^ aString size + 16
+]
+
+{ #category : 'estimating' }
+CwHolding class >> sizeOfValue [
+	"How many bytes the place of a value takes. A number needs no more than that."
+
+	^ 8
+]
+
 { #category : 'counting' }
 CwHolding >> add: anInteger [
 	"Count more memory. If it is too much, signal an error: the session is about to end."

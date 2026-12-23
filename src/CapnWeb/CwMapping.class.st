@@ -124,6 +124,13 @@ CwMapping >> refuse: anObject [
 	self apply: anObject placer: [ :key :value | result value: value ] place: nil
 ]
 
+{ #category : 'counting' }
+CwMapping >> spend: anInteger [
+	"Count work that an instruction causes."
+
+	CwTurn executor spend: anInteger
+]
+
 { #category : 'visiting' }
 CwMapping >> visitNil: anUndefinedObject [
 

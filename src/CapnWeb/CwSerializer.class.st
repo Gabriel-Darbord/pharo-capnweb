@@ -40,7 +40,7 @@ CwSerializer >> addOptionsOf: aCwRequest to: aDictionary [
 { #category : 'private' }
 CwSerializer >> base64: aByteArray [
 
-	^ (ZnBase64Encoder new encode: aByteArray) trimRight: [ :each | each = $= ]
+	^ CwBase64 encode: aByteArray
 ]
 
 { #category : 'private' }

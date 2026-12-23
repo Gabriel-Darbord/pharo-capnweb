@@ -29,7 +29,7 @@ CwBatchAnswer class >> main: anObject options: aCwOptions [
 CwBatchAnswer >> answerTo: aString [
 	"Handle all messages in aString, and answer the text that goes back. An error of the protocol is in that text too. Afterwards somebody must close my session. A call whose result nobody asked for may still wait for something then."
 
-	(self messagesIn: aString) do: [ :each | session receive: each ].
+	self receiveAll: aString.
 	session inputEnded: (CwError message: 'The client of a batch cannot answer the server.').
 	self waitForResults.
 	^ self takeText

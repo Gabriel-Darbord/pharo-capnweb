@@ -114,12 +114,16 @@ CwJsonTest >> testReadVeryLongNumberIsFast [
 
 { #category : 'tests - reading' }
 CwJsonTest >> testRefuseDeepText [
+	"With a depth of 28 for values, the text may have a hundred levels."
 
-	| text |
-	text := (String new: 100 withAll: $[) , (String new: 100 withAll: $]).
-	self assert: (CwJsonReader parse: text maxDepth: 100) size equals: 1.
+	| nested limits |
+	nested := [ :depth | (String new: depth withAll: $[) , (String new: depth withAll: $]) ].
+	limits := CwLimits new
+		          maxDepth: 28;
+		          yourself.
+	self assert: (CwJsonReader parse: (nested value: 100) limits: limits) size equals: 1.
 	self
-		should: [ CwJsonReader parse: text maxDepth: 99 ]
+		should: [ CwJsonReader parse: (nested value: 101) limits: limits ]
 		raise: CwError
 		whoseDescriptionIncludes: 'nested too deeply'
 		description: 'depth'.
@@ -134,6 +138,42 @@ CwJsonTest >> testRefuseInvalidText [
 		self assertInvalid: each ].
 	self assertInvalid: '"a' , String lf , '"'.
 	self assertInvalid: '"' , (Character value: 0) asString , '"'
+]
+
+{ #category : 'tests - reading' }
+CwJsonTest >> testRefuseTooManyValues [
+	"Every value and every key is one step."
+
+	| limits |
+	limits := CwLimits new
+		          maxSteps: 5;
+		          yourself.
+	self assert: (CwJsonReader parse: '[1,2,3,4]' limits: limits) size equals: 4.
+	self assert: (CwJsonReader parse: '{"a":1,"b":2}' limits: limits) size equals: 2.
+	#( '[1,2,3,4,5]' '{"a":1,"b":2,"c":3}' '[[],[],[],[],[]]' ) do: [ :each |
+			self
+				should: [ CwJsonReader parse: each limits: limits ]
+				raise: CwError
+				whoseDescriptionIncludes: 'too much work'
+				description: each ]
+]
+
+{ #category : 'tests - reading' }
+CwJsonTest >> testRefuseTooMuchMemory [
+	"What counts is the memory of the objects, not the length of the text."
+
+	| limits text |
+	limits := CwLimits new
+		          maxWaitingBytes: 10000;
+		          yourself.
+	text := [ :value :count | '[{1}]' format: { (',' join: (Array new: count withAll: value)) } ].
+	self assert: (CwJsonReader parse: (text value: '1' value: 1000) limits: limits) size equals: 1000.
+	self assert: (CwJsonReader parse: (text value: '{}' value: 20) limits: limits) size equals: 20.
+	self
+		should: [ CwJsonReader parse: (text value: '{}' value: 1000) limits: limits ]
+		raise: CwError
+		whoseDescriptionIncludes: '10000 bytes wait in memory'
+		description: 'memory'
 ]
 
 { #category : 'tests - writing' }
@@ -176,6 +216,21 @@ CwJsonTest >> testWriteFloats [
 		(Float fmax -> '1.7976931348623157e+308').
 		(9007199254740992.0 -> '9007199254740992') } do: [ :each |
 		self assert: (CwJsonWriter write: each key asFloat) equals: each value ]
+]
+
+{ #category : 'tests - writing' }
+CwJsonTest >> testWriteOnlyTheBeginning [
+
+	| value |
+	self
+		assert: (CwJsonWriter beginningOf: {
+					 1.
+					 'a'.
+					 { ('b' -> 2) } asDictionary })
+		equals: '[1,"a",{"b":2}]'.
+	value := Array new: 1000000 withAll: 'abc'.
+	self assert: (CwJsonWriter beginningOf: value) equals: ((CwJsonWriter write: (value first: 1000)) first: 1000).
+	self assert: (CwJsonWriter beginningOf: (String new: 5000 withAll: $a)) size equals: 1000
 ]
 
 { #category : 'tests - writing' }

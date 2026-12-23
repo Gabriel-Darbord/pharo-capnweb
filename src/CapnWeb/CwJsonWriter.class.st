@@ -4,17 +4,35 @@ I write nil, booleans, numbers, strings, sequences and dictionaries as JSON, wit
 	CwJsonWriter write: { 1. 2.5. 'text'. nil }
 
 A surrogate that has no partner is written as an escape, because UTF-8 cannot carry it.
+
+An error shows only the beginning of a wrong message. `beginningOf:` stops there: once I have written more than `limit` characters, I run `whenFull` before the next element.
 "
 Class {
 	#name : 'CwJsonWriter',
 	#superclass : 'CwValueVisitor',
 	#instVars : [
-		'stream'
+		'stream',
+		'limit',
+		'whenFull'
 	],
 	#category : 'CapnWeb-JSON',
 	#package : 'CapnWeb',
 	#tag : 'JSON'
 }
+
+{ #category : 'writing' }
+CwJsonWriter class >> beginningOf: anObject [
+	"Answer the first characters of the text for anObject, for an error. A wrong message may be long, and nobody needs the rest."
+
+	| limit |
+	limit := 1000.
+	^ (String streamContents: [ :out |
+			   [ :exit |
+				   anObject acceptCapnWebVisitor: (self new
+						    stream: out;
+						    limit: limit whenFull: exit;
+						    yourself) ] valueWithExit ]) truncateTo: limit
+]
 
 { #category : 'writing' }
 CwJsonWriter class >> write: anObject [
@@ -31,6 +49,12 @@ CwJsonWriter class >> write: anObject on: aStream [
 ]
 
 { #category : 'private' }
+CwJsonWriter >> checkLimit [
+
+	stream position > limit ifTrue: [ whenFull value ]
+]
+
+{ #category : 'private' }
 CwJsonWriter >> evenDigits: aString of: aFloat point: anInteger [
 	"If aFloat is exactly between two numbers with as many digits, JavaScript writes the even one, and Pharo the greater one. Both read back as aFloat."
 
@@ -41,6 +65,21 @@ CwJsonWriter >> evenDigits: aString of: aFloat point: anInteger [
 	^ digits - exact = (1 / 2)
 		  ifTrue: [ (digits - 1) printString ]
 		  ifFalse: [ aString ]
+]
+
+{ #category : 'initialization' }
+CwJsonWriter >> initialize [
+
+	super initialize.
+	limit := Float infinity.
+	whenFull := [ ]
+]
+
+{ #category : 'accessing' }
+CwJsonWriter >> limit: anInteger whenFull: aBlock [
+
+	limit := anInteger.
+	whenFull := aBlock
 ]
 
 { #category : 'testing' }
@@ -67,6 +106,7 @@ CwJsonWriter >> visitDictionary: aDictionary [
 	stream nextPut: ${.
 	aDictionary associations
 		do: [ :each |
+				self checkLimit.
 				self visitString: each key.
 				stream nextPut: $:.
 				each value acceptCapnWebVisitor: self ]
@@ -99,7 +139,11 @@ CwJsonWriter >> visitNil: anUndefinedObject [
 CwJsonWriter >> visitSequence: aSequenceableCollection [
 
 	stream nextPut: $[.
-	aSequenceableCollection do: [ :each | each acceptCapnWebVisitor: self ] separatedBy: [ stream nextPut: $, ].
+	aSequenceableCollection
+		do: [ :each |
+				self checkLimit.
+				each acceptCapnWebVisitor: self ]
+		separatedBy: [ stream nextPut: $, ].
 	stream nextPut: $]
 ]
 

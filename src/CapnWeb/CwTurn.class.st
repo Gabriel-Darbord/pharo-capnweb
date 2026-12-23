@@ -9,6 +9,8 @@ JavaScript has one thread, and the protocol relies on it: a message is handled t
 `do:` runs a block in a turn. `later:` puts a block at the end of the current turn, as a promise of JavaScript does with its callbacks. They run in order, before the turn is over.
 
 The code of the application never runs in a turn, so it may take its time. A `CwExecutor` runs it. `executor` is the one that the current turn works for.
+
+`number` tells one turn from the next.
 "
 Class {
 	#name : 'CwTurn',
@@ -18,7 +20,8 @@ Class {
 		'tasks',
 		'isBusy',
 		'executor',
-		'owner'
+		'owner',
+		'number'
 	],
 	#category : 'CapnWeb-Turns',
 	#package : 'CapnWeb',
@@ -75,6 +78,7 @@ CwTurn class >> initialize [
 	mutex := Mutex new.
 	tasks := OrderedCollection new.
 	isBusy := false.
+	number := 0.
 	executor := nil
 ]
 
@@ -89,6 +93,13 @@ CwTurn class >> later: aBlock [
 CwTurn class >> later: aBlock for: anExecutor [
 
 	self do: [ tasks addLast: anExecutor -> aBlock ]
+]
+
+{ #category : 'accessing' }
+CwTurn class >> number [
+	"Each turn has a number of its own."
+
+	^ number
 ]
 
 { #category : 'reporting' }
@@ -112,6 +123,7 @@ CwTurn class >> runTasks [
 CwTurn class >> runTurn: aBlock [
 
 	isBusy := true.
+	number := number + 1.
 	owner := Processor activeProcess.
 	executor := CwCurrentActivity value ifNotNil: [ :activity | activity executor ].
 	^ [ aBlock ensure: [ self runTasks ] ] ensure: [

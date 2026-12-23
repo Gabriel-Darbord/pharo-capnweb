@@ -39,6 +39,7 @@ The check runs:
 - **`vitest run`**. The tests of the reference that need a real server run unchanged, against a server of Pharo.
 - **`four-ways.mjs`**. The scenarios of `scenarios.mjs` run with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo. The values, the errors, the number of HTTP requests, and what is left in the tables at the end must be the same. At the end of a session, each table holds only the main object. A batch is watched on both sides: the client must have given everything back, and the server must hold exactly what the batch named. When the batch is over, the library of Pharo has emptied its tables, and the reference has not. After one scenario the reference keeps an object by a mistake: `scenarios.mjs` says exactly which one, and Pharo must not keep it.
 - **`coverage.mjs`**. [Every test of the reference](coverage.md) has a scenario, or a Pharo test and a reason why no scenario can show it, or a reason why it is left out.
+- **`long-messages.mjs`**. Messages of up to ten megabytes go in both directions of one WebSocket at the same time. A socket that stops half way shows only with another program at the other end.
 - **`page.mjs`**. The script of the page in the README runs, with Node in place of a browser.
 
 ## Add a scenario

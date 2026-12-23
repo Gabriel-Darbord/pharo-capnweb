@@ -114,6 +114,14 @@ CwReadableStream >> cancel: anError [
 	source cancel: anError
 ]
 
+{ #category : 'closing' }
+CwReadableStream >> discard: anError [
+	"Cancel me when nobody gets the last chunk either, although it was read: give back the stubs in it too."
+
+	self cancel: anError.
+	self releaseChunk
+]
+
 { #category : 'reading' }
 CwReadableStream >> do: aBlock [
 	"Run aBlock with each chunk that is left. If aBlock fails, cancel the rest."

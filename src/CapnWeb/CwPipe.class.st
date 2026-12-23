@@ -3,7 +3,7 @@ I connect a writer of the other side with a reader of this one. The message `[""
 
 `chunks` are the ones that nobody read yet, each one with the deferred for its writer. The writer hears that a chunk arrived when somebody reads it. So a writer that respects this does not fill the memory. One that does not reaches `maxWaitingBytes`.
 
-`readers` are the deferreds of those who wait for a chunk, `finished` the one of who closed me. `taken` is the payload of the chunk that was read last.
+`readers` are the deferreds of those who wait for a chunk, `finished` the one of who closed me. `taken` is the payload of the chunk that was read last. It is mine until the reader asks for the next one.
 "
 Class {
 	#name : 'CwPipe',
@@ -94,10 +94,15 @@ CwPipe >> lost: aCwError [
 
 { #category : 'reading' }
 CwPipe >> nextOr: aBlock [
-	"Answer the next chunk, or the value of aBlock at the end. This waits until one of them is there."
+	"Answer the next chunk, or the value of aBlock at the end. This waits until one of them is there. I know the chunk in the same turn in which it leaves me: if the process ends here, `chunkPayload` still gives back its stubs."
 
-	taken := (CwTurn do: [ self read ]) waitForStream.
-	taken ifNil: [ ^ aBlock value ].
+	| next |
+	next := CwTurn do: [
+			        | coming |
+			        coming := self read.
+			        coming whenResolved: [ :payload | taken := payload ] whenRejected: [ :lost | taken := nil ].
+			        coming ].
+	next waitForStream ifNil: [ ^ aBlock value ].
 	CwTurn do: [ taken letGo ].
 	^ taken value first
 ]

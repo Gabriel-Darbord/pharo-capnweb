@@ -219,11 +219,12 @@ CwSession >> checkRoom [
 
 { #category : 'private' }
 CwSession >> checkSizeOf: aString [
-	"JavaScript counts a character beyond 16rFFFF as two."
+	"JavaScript counts a character beyond 16rFFFF as two. Only a wide string can have one."
 
 	| size |
 	size := aString size.
-	size * 2 > self limits maxMessageSize ifTrue: [ size := size + (aString count: [ :each | each asInteger > 16rFFFF ]) ].
+	(aString isWideString and: [ size * 2 > self limits maxMessageSize ]) ifTrue: [
+		size := size + (aString count: [ :each | each asInteger > 16rFFFF ]) ].
 	size > self limits maxMessageSize ifTrue: [
 		CwError typeError: ('Incoming message exceeds maximum size of {1} UTF-16 code units.' format: { self limits maxMessageSize }) ]
 ]
@@ -365,20 +366,21 @@ CwSession >> getImport: anInteger path: anArray [
 CwSession >> handle: anObject [
 
 	| receiver |
-	executor messageArrived.
 	anObject isArray ifFalse: [ self refuseMessage: anObject ].
 	receiver := self class receivers at: (anObject at: 1 ifAbsent: [ nil ]) ifAbsent: [ self refuseMessage: anObject ].
 	self perform: receiver with: anObject
 ]
 
 { #category : 'receiving' }
-CwSession >> handle: anObject ofSize: anInteger [
-	"The message counts as long as something needs a part of it."
+CwSession >> handle: anObject steps: anInteger size: anotherInteger [
+	"To read the message was work already. Its memory counts as long as something needs a part of it."
 
+	executor messageArrived.
 	holding := executor newHolding.
 	holding retain.
 	[
-		holding add: anInteger.
+		self spend: anInteger.
+		holding add: anotherInteger.
 		self handle: anObject ] ensure: [
 			holding release.
 			holding := nil ]
@@ -612,13 +614,19 @@ CwSession >> readError: anExpression [
 
 { #category : 'receiving' }
 CwSession >> receive: aString [
-	"Handle one message. A wrong one ends the session, and nothing else: no error leaves me."
+	"Handle one message. A wrong one ends the session, and nothing else: no error leaves me. To read the text may take a while, so this happens before the turn, and does not stop the other sessions."
 
 	[
-		| message |
-		self checkSizeOf: aString.
-		message := CwJsonReader parse: aString maxDepth: self limits maxJsonDepth.
-		CwTurn for: executor do: [ abortReason ifNil: [ self handle: message ofSize: aString size ] ] ]
+		| reader message |
+		reader := CwJsonReader on: aString limits: self limits.
+		message := CwLongWork
+			           on: aString size
+			           do: [
+					           self checkSizeOf: aString.
+					           reader read ].
+		CwTurn
+			for: executor
+			do: [ abortReason ifNil: [ self handle: message steps: reader steps size: (reader size max: aString size) ] ] ]
 		on: Error
 		do: [ :error | self abort: (self errorFrom: error) ]
 ]
@@ -705,7 +713,7 @@ CwSession >> receiveStream: anArray [
 { #category : 'private' }
 CwSession >> refuseMessage: anObject [
 
-	CwError signal: 'bad RPC message: ' , ((CwJsonWriter write: anObject) truncateTo: 1000)
+	CwError signal: 'bad RPC message: ' , (CwJsonWriter beginningOf: anObject)
 ]
 
 { #category : 'exporting' }
@@ -798,6 +806,13 @@ CwSession >> sendError: aCwError for: anInteger [
 CwSession >> signalTooManyReferences [
 
 	CwError signal: ('More than {1} references are held.' format: { self limits maxReferences })
+]
+
+{ #category : 'accessing' }
+CwSession >> spend: anInteger [
+	"Count work that the message causes which I handle now."
+
+	executor spend: anInteger
 ]
 
 { #category : 'streams' }

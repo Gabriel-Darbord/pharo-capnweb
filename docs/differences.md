@@ -26,7 +26,7 @@ The package and that commit are not quite the same. Every source file is equal, 
 - The JavaScript library sends the index in `stub.list[0]` as the text `"0"`, and no server takes a text as an index: the result is `undefined`, also between two programs of Node. Use `map()` in a page, or a method that answers one element. In Pharo, `stub / 'list' / 0` sends a number, which works with both.
 - A wrong count in `release` and an unknown number end the session.
 - If the session ends, calls that wait for their turn are dropped, and are not made any more. The end of an HTTP request drops none, unless they take longer than `batchTimeout`.
-- [Limits](security.md#limits) that the JavaScript library does not have end a session, or a call.
+- [Limits](security.md#limits) that the JavaScript library does not have end a session, or a call. One of them is the number of values in one message.
 
 ### Batches
 
@@ -47,4 +47,5 @@ The package and that commit are not quite the same. Every source file is equal, 
 
 - Names such as `toString` and `constructor` stay in dictionaries and in the properties of an error. An error with an unknown class keeps its name. JavaScript drops the former, and turns the latter into `Error`.
 - The half of a character, which a string of JavaScript can hold, becomes U+FFFD where the text is written as bytes: in a stream, in a body, and in the reason of a closed WebSocket. JavaScript does the same.
+- The settings of a request must be plain JSON. This library refuses anything else in them where the call is made. JavaScript sends what `JSON.stringify` makes of them.
 - [Values](values.md#choices) has the rest.

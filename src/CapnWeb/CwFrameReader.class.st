@@ -83,7 +83,10 @@ CwFrameReader >> nextFrame [
 	self checkSize: size.
 	isMasked ifTrue: [ mask := self bytes: 4 ].
 	body := self bytes: size.
-	isMasked ifTrue: [ self unmask: body with: mask ].
+	isMasked ifTrue: [
+			CwLongWork
+				on: size
+				do: [ self unmask: body with: mask ] ].
 	^ ZnWebSocketFrame new
 		  opcode: (first bitAnd: 16r0F);
 		  final: (first anyMask: 16r80);
@@ -148,7 +151,10 @@ CwFrameReader >> sizeFrom: anInteger [
 { #category : 'private' }
 CwFrameReader >> textOf: aByteArray [
 
-	^ [ aByteArray utf8Decoded ]
+	^ [
+		  CwLongWork
+			  on: aByteArray size
+			  do: [ aByteArray utf8Decoded ] ]
 		  on: Error
 		  do: [ :error | self refuse: 'its text is not UTF-8' ]
 ]

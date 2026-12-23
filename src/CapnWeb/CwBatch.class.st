@@ -40,18 +40,25 @@ CwBatch >> initialize [
 	isCollecting := true
 ]
 
-{ #category : 'converting' }
-CwBatch >> messagesIn: aString [
-	"An empty text holds no message at all."
-
-	^ aString ifEmpty: [ #(  ) ] ifNotEmpty: [ aString splitOn: Character lf ]
-]
-
 { #category : 'sending' }
 CwBatch >> newFlow [
 	"Nobody can answer before the batch is over."
 
 	^ CwBatchFlow new
+]
+
+{ #category : 'receiving' }
+CwBatch >> receiveAll: aString [
+	"Give my session one line after the other, until it is over. An empty text holds no message at all. A text of nothing but line ends would make millions of strings, so I never have all lines at once."
+
+	| start end |
+	aString ifEmpty: [ ^ self ].
+	start := 1.
+	[
+		end := aString indexOf: Character lf startingAt: start ifAbsent: [ aString size + 1 ].
+		session receive: (aString copyFrom: start to: end - 1).
+		start := end + 1.
+		session isOpen and: [ end <= aString size ] ] whileTrue
 ]
 
 { #category : 'sending' }
@@ -88,7 +95,10 @@ CwBatch >> textIn: aZnEntityOrNil [
 	contents := aZnEntityOrNil contents.
 	^ contents isString
 		  ifTrue: [ contents ]
-		  ifFalse: [ contents utf8Decoded ]
+		  ifFalse: [
+				  CwLongWork
+					  on: contents size
+					  do: [ contents utf8Decoded ] ]
 ]
 
 { #category : 'private' }

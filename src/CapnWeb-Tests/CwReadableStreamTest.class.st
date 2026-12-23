@@ -27,6 +27,37 @@ CwReadableStreamTest >> failingStream [
 ]
 
 { #category : 'tests' }
+CwReadableStreamTest >> forwardAndStop: aBlock [
+	"A stream of one session goes to another one, whose reader looks at the first chunk only. aBlock gets that session when a chunk waits for room there. Whatever it does, the stubs of all chunks go home."
+
+	| farApi farClient result gate |
+	gate := Semaphore new.
+	self serve: [ :in |
+			in atEnd.
+			gate wait.
+			in cancel ].
+	farApi := api.
+	farClient := client.
+	client := server := nil.
+	self serve: [
+			CwReadableStream chunks: ((1 to: 6) collect: [ :each |
+						 {
+							 [ :x | x ].
+							 (String new: 300000 withAll: $x) } ]) ].
+	result := api value.
+	(farApi value: (self wait: result)) fetch.
+	self waitUntil: [ client importCount > 2 ].
+	20 milliSeconds wait.
+	self assert: client importCount > 2.
+	aBlock value: farClient value: gate.
+	result release.
+	self assertNothingLeft.
+	gate signal.
+	farClient close.
+	self waitUntil: [ CwWatchdog default isIdle ]
+]
+
+{ #category : 'tests' }
 CwReadableStreamTest >> serve: aBlock [
 
 	self connectTo: aBlock options: (CwOptions new
@@ -161,6 +192,18 @@ CwReadableStreamTest >> testForwardedResult [
 	self assert: farClient exportCount equals: 1.
 	farClient close.
 	self waitUntil: [ CwWatchdog default isIdle ]
+]
+
+{ #category : 'tests' }
+CwReadableStreamTest >> testForwardedStreamWhoseReaderIsGone [
+
+	3 timesRepeat: [ self forwardAndStop: [ :session :gate | session close ] ]
+]
+
+{ #category : 'tests' }
+CwReadableStreamTest >> testForwardedStreamWhoseReaderStops [
+
+	3 timesRepeat: [ self forwardAndStop: [ :session :gate | gate signal ] ]
 ]
 
 { #category : 'tests' }

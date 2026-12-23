@@ -174,3 +174,19 @@ CwServerDelegateTest >> testSmallAddress [
 	zinc delegate: site.
 	self assert: (CapnWeb batch: self url do: [ :main | main call: 'square' with: 3 ]) equals: 9
 ]
+
+{ #category : 'tests' }
+CwServerDelegateTest >> testTooManyValues [
+	"The limit holds for the text of a batch as well."
+
+	| nulls |
+	delegate options: (CwOptions new
+			 limits: (CwLimits new
+					  maxSteps: 1000;
+					  yourself);
+			 yourself).
+	nulls := ',' join: (Array new: 2000 withAll: 'null').
+	self
+		assert: (self post: { ('["push",["pipeline",0,["echo"],[[[{1}]]]]]' format: { nulls }) }) asArray
+		equals: #( '["abort",["error","Error","One message caused too much work."]]' )
+]

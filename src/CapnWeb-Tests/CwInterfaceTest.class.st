@@ -137,3 +137,17 @@ CwInterfaceTest >> testSubclassTakesTheName [
 	interface := CwInterface of: class.
 	self assert: (interface callNamed: 'square') selector equals: #cube:
 ]
+
+{ #category : 'tests' }
+CwInterfaceTest >> testUnknownNamesInOneTurn [
+	"A message may ask for many names that do not exist. The class is read once for all of them, and again in the next turn."
+
+	| class interface |
+	class := self subclassWith: #(  ).
+	interface := CwInterface of: class.
+	CwTurn do: [
+			self assert: (interface callNamed: 'one') isNil.
+			class compile: 'one <capnwebCall: ''one''> ^ 1'.
+			self assert: (interface callNamed: 'one') isNil ].
+	CwTurn do: [ self assert: (interface callNamed: 'one') selector equals: #one ]
+]

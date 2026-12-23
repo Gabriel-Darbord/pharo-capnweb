@@ -19,7 +19,7 @@ A method counts if the class would really run it. So a method that is overridden
 
 	(CwInterface of: Counter) names
 
-When a method of the class changes, I read the pragmas again before the next call. So you can write a class while a server runs.
+When a method of the class changes, I read the pragmas again before the next call. So you can write a class while a server runs. I also read them again for a name that I do not know, but only once in a turn: `turnNumber` is the turn in which I did. A message that asks for ten thousand unknown names must not cost ten thousand readings.
 "
 Class {
 	#name : 'CwInterface',
@@ -28,7 +28,8 @@ Class {
 		'targetClass',
 		'calls',
 		'properties',
-		'releaseMethod'
+		'releaseMethod',
+		'turnNumber'
 	],
 	#category : 'CapnWeb-Exposure',
 	#package : 'CapnWeb',
@@ -76,12 +77,13 @@ CwInterface >> isEmpty [
 
 { #category : 'private' }
 CwInterface >> methodAt: aName in: aBlock [
-	"aBlock answers one of my tables. If the class has changed since I read it, read it again."
+	"aBlock answers one of my tables. If the class may have changed since I read it, read it again."
 
 	| method |
 	method := aBlock value at: aName ifAbsent: [ nil ].
-	(method isNotNil and: [ self isCurrent: method ]) ifTrue: [ ^ method ].
+	method ifNil: [ turnNumber = CwTurn number ifTrue: [ ^ nil ] ] ifNotNil: [ (self isCurrent: method) ifTrue: [ ^ method ] ].
 	self readPragmas.
+	turnNumber := CwTurn number.
 	^ aBlock value at: aName ifAbsent: [ nil ]
 ]
 

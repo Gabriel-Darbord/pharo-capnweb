@@ -6,7 +6,7 @@ I am a `Request` of the Fetch API.
 		headerAt: 'x-foo' put: 'bar';
 		yourself
 
-`options` keeps the settings that mean something only to a browser, such as `redirect` or `credentials`, under their JavaScript names. `asZnRequest` answers a request that Zinc can send, without them. A `ZnRequest` can also be sent as it is.
+`options` keeps the settings that mean something only to a browser, such as `redirect` or `credentials`, under their JavaScript names. A copy of me has copies of them. `asZnRequest` answers a request that Zinc can send, without them. A `ZnRequest` can also be sent as it is.
 "
 Class {
 	#name : 'CwRequest',
@@ -107,11 +107,18 @@ CwRequest >> options [
 	^ options
 ]
 
+{ #category : 'accessing' }
+CwRequest >> options: aDictionary [
+
+	options := aDictionary
+]
+
 { #category : 'copying' }
 CwRequest >> postCopy [
 
 	super postCopy.
 	url := url copy.
+	method := method copy.
 	options := options copy
 ]
 

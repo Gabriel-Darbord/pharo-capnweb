@@ -30,6 +30,7 @@ CwAttack class >> all [
 		  self onPaths.
 		  self onNumbers.
 		  self onSizes.
+		  self onCounts.
 		  self onShapes.
 		  self onReferences.
 		  self onMaps.
@@ -46,6 +47,18 @@ CwAttack class >> answer: aString with: aCollection expect: aRegexString [
 		  pattern: aRegexString
 		  endsSession: false;
 		  yourself
+]
+
+{ #category : 'attacks' }
+CwAttack class >> echo: anExpression times: anInteger expect: aRegexString [
+	"The server must refuse an array with so many of these."
+
+	^ self
+		  end: ('{1} times {2}' format: {
+					   anInteger.
+					   (anExpression truncateTo: 20) })
+		  with: { ('["push",["pipeline",0,["echo"],[[[{1}]]]]]' format: { (',' join: (Array new: anInteger withAll: anExpression)) }) }
+		  expect: aRegexString
 ]
 
 { #category : 'instance creation' }
@@ -71,6 +84,27 @@ CwAttack class >> mapWith: aString expect: aRegexString [
 				  ('["push",["remap",1,[],{1}]]' format: { aString }).
 				  '["pull",2]' }
 		  expect: aRegexString
+]
+
+{ #category : 'attacks' }
+CwAttack class >> onCounts [
+	"A few bytes in a text may need much more memory, or much work, when they are read."
+
+	| keys ones |
+	keys := ',' join: ((1 to: 11000) collect: [ :each | '"k' , each printString , '":1' ]).
+	ones := ',' join: (Array new: 9000 withAll: '1').
+	^ {
+		  (self echo: '{}' times: 5000 expect: 'bytes wait in memory').
+		  (self echo: '[[]]' times: 10500 expect: 'too much work').
+		  (self echo: 'null' times: 25000 expect: 'too much work').
+		  (self echo: '["undefined"]' times: 6000 expect: 'too much work').
+		  (self echo: ('["bigint","{1}"]' format: { (String new: 16384 withAll: $9) }) times: 3 expect: 'too much work').
+		  (self
+			   echo: ('["bytes","{1}"]' format: { (String new: 400000 withAll: $A) })
+			   times: 3
+			   expect: 'bytes wait in memory|too much work').
+		  (self end: 'many keys' with: { ('["push",{1}]' format: { ('{' , keys , '}') }) } expect: 'too much work').
+		  (self end: 'a long wrong message' with: { ('["what",[{1}]]' format: { ones }) } expect: 'bad RPC message') }
 ]
 
 { #category : 'attacks' }

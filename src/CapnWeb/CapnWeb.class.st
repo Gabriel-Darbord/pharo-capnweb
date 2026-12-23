@@ -92,7 +92,7 @@ CapnWeb class >> deserialize: aString limits: aCwLimits [
 	session := CwNoSession new
 		           limits: aCwLimits;
 		           yourself.
-	tree := CwJsonReader parse: aString maxDepth: aCwLimits maxJsonDepth.
+	tree := CwJsonReader parse: aString limits: aCwLimits.
 	^ ((CwDeserializer for: session) read: tree) value
 ]
 

@@ -130,6 +130,7 @@ CwTypedArray >> isSigned [
 CwTypedArray >> postCopy [
 
 	super postCopy.
+	typeName := typeName copy.
 	bytes := bytes copy
 ]
 

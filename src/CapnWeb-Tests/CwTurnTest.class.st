@@ -163,6 +163,35 @@ CwTurnTest >> testLaterRunsAtTheEndOfTheTurnInOrder [
 ]
 
 { #category : 'tests' }
+CwTurnTest >> testLongWorkGivesWay [
+	"Only long work of a process that is above the calls of an application."
+
+	| priorities done |
+	priorities := OrderedCollection new.
+	done := Semaphore new.
+	[
+		priorities add: (CwLongWork
+				 on: 10
+				 do: [ Processor activePriority ]).
+		priorities add: (CwLongWork
+				 on: 1000000
+				 do: [ Processor activePriority ]).
+		[
+			CwLongWork
+				on: 1000000
+				do: [ CwError signal: 'enough' ] ]
+			on: CwError
+			do: [ :error | error return ].
+		priorities add: Processor activePriority.
+		done signal ] forkAt: Processor userInterruptPriority.
+	self deny: (done waitTimeoutSeconds: 5).
+	self assert: priorities asArray equals: {
+			Processor userInterruptPriority.
+			Processor userBackgroundPriority.
+			Processor userInterruptPriority }
+]
+
+{ #category : 'tests' }
 CwTurnTest >> testProcessThatIsTerminatedFromOutside [
 
 	| executor failure |

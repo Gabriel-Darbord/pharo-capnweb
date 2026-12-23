@@ -5,6 +5,8 @@ I read JSON text as RFC 8259 and JavaScript define it, and I refuse everything e
 
 An object becomes an `OrderedDictionary`, an array an `Array`, null becomes nil. A number becomes what `JSON.parse` makes of it, the nearest double. If that double is a safe integer (at most 2^53 - 1 in absolute value) I answer an `Integer`, otherwise a `Float`.
 
+A short text can stand for much more memory: `{}` takes two characters, and an empty dictionary more than a hundred times as much. So with `parse:limits:` I count while I read, and stop at the first value that is too much. `steps` is my work, one step for each value and each key. `size` is about how many bytes my result takes. At `pause` I let the other processes run.
+
 STON, which every Pharo image has, also reads JSON. I do not use it, because it also creates objects of any class that the text names, follows references, and has no limit on the depth. My text comes from a peer that nobody trusts.
 "
 Class {
@@ -14,12 +16,26 @@ Class {
 		'source',
 		'position',
 		'maxDepth',
-		'depth'
+		'depth',
+		'steps',
+		'size',
+		'pause',
+		'limits'
 	],
 	#category : 'CapnWeb-JSON',
 	#package : 'CapnWeb',
 	#tag : 'JSON'
 }
+
+{ #category : 'reading' }
+CwJsonReader class >> on: aString limits: aCwLimits [
+	"Answer a reader, for those who also ask what it was to `read` the text."
+
+	^ self new
+		  source: aString;
+		  limits: aCwLimits;
+		  yourself
+]
 
 { #category : 'reading' }
 CwJsonReader class >> parse: aString [
@@ -30,12 +46,10 @@ CwJsonReader class >> parse: aString [
 ]
 
 { #category : 'reading' }
-CwJsonReader class >> parse: aString maxDepth: anInteger [
+CwJsonReader class >> parse: aString limits: aCwLimits [
+	"Refuse a text that is nested too deeply, takes too much work, or needs too much memory."
 
-	^ self new
-		  source: aString;
-		  maxDepth: anInteger;
-		  read
+	^ (self on: aString limits: aCwLimits) read
 ]
 
 { #category : 'private' }
@@ -55,13 +69,18 @@ CwJsonReader >> initialize [
 	super initialize.
 	position := 1.
 	depth := 0.
-	maxDepth := 1024
+	maxDepth := 1024.
+	steps := 0.
+	size := 0.
+	pause := 1000.
+	limits := CwLimits unlimited
 ]
 
 { #category : 'accessing' }
-CwJsonReader >> maxDepth: anInteger [
+CwJsonReader >> limits: aCwLimits [
 
-	maxDepth := anInteger
+	limits := aCwLimits.
+	maxDepth := aCwLimits maxJsonDepth
 ]
 
 { #category : 'private' }
@@ -78,9 +97,10 @@ CwJsonReader >> nest: aBlock [
 { #category : 'reading - numbers' }
 CwJsonReader >> numberFrom: aString exponent: anInteger [
 	"Answer the number whose digits are aString, times ten to the power anInteger, rounded to the nearest double.
-	770 digits decide how a double is rounded, together with whether anything follows them. So the work has a limit, however many digits a peer sends."
+	770 digits decide how a double is rounded, together with whether anything follows them. So the work has a limit, however many digits a peer sends. It still is much more work than a short number."
 
 	| digits exponent magnitude float |
+	self spend: aString size // 16 + ((anInteger abs min: 400) // 40) size: 0.
 	digits := aString trimLeft: [ :each | each = $0 ].
 	digits isEmpty ifTrue: [ ^ 0 ].
 	magnitude := digits size + anInteger.
@@ -119,6 +139,7 @@ CwJsonReader >> read [
 { #category : 'reading' }
 CwJsonReader >> readArray [
 
+	self spend: 0 size: CwHolding sizeOfArray.
 	^ Array streamContents: [ :out | self readItemsUntil: $] do: [ out nextPut: self readValue ] ]
 ]
 
@@ -235,10 +256,12 @@ CwJsonReader >> readNumber [
 CwJsonReader >> readObject [
 
 	| object key |
+	self spend: 0 size: CwHolding sizeOfDictionary.
 	object := OrderedDictionary new.
 	self readItemsUntil: $} do: [
 			self peekCode = 34 ifFalse: [ self fail: 'a key was expected' ].
 			key := self readString.
+			self spend: 1 size: (CwHolding sizeOfKey: key).
 			self skipSpaces.
 			self skip: $: orFail: 'a colon was expected'.
 			self skipSpaces.
@@ -258,6 +281,15 @@ CwJsonReader >> readString [
 	code = 34 ifFalse: [ ^ self readEscapedStringFrom: start ].
 	position := position + 1.
 	^ source copyFrom: start to: position - 2
+]
+
+{ #category : 'reading' }
+CwJsonReader >> readStringValue [
+
+	| string |
+	string := self readString.
+	self spend: 0 size: (CwHolding sizeOfString: string).
+	^ string
 ]
 
 { #category : 'reading - strings' }
@@ -282,8 +314,9 @@ CwJsonReader >> readUnicodeEscape [
 CwJsonReader >> readValue [
 
 	| code |
+	self spend: 1 size: CwHolding sizeOfValue.
 	code := self peekCode.
-	code = 34 ifTrue: [ ^ self readString ].
+	code = 34 ifTrue: [ ^ self readStringValue ].
 	code = 91 ifTrue: [ ^ self nest: [ self readArray ] ].
 	code = 123 ifTrue: [ ^ self nest: [ self readObject ] ].
 	(code = 45 or: [ code between: 48 and: 57 ]) ifTrue: [ ^ self readNumber ].
@@ -298,6 +331,13 @@ CwJsonReader >> readWord: aString as: anObject [
 
 	aString do: [ :each | self skip: each orFail: aString , ' was expected' ].
 	^ anObject
+]
+
+{ #category : 'accessing' }
+CwJsonReader >> size [
+	"About how many bytes the value takes in memory."
+
+	^ size
 ]
 
 { #category : 'private' }
@@ -320,4 +360,24 @@ CwJsonReader >> skipSpaces [
 CwJsonReader >> source: aString [
 
 	source := aString
+]
+
+{ #category : 'private' }
+CwJsonReader >> spend: anInteger size: anotherInteger [
+	"Count some work, and some memory for the result. Who sends a long message may not stop the others meanwhile."
+
+	steps := steps + anInteger.
+	steps > limits maxSteps ifTrue: [ limits tooMuchWork signal ].
+	size := size + anotherInteger.
+	size > limits maxWaitingBytes ifTrue: [ limits tooMuchMemory signal ].
+	steps < pause ifTrue: [ ^ self ].
+	pause := steps + 1000.
+	Processor yield
+]
+
+{ #category : 'accessing' }
+CwJsonReader >> steps [
+	"How much work it was to read the value."
+
+	^ steps
 ]

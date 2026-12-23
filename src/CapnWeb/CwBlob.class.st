@@ -59,6 +59,14 @@ CwBlob >> hash [
 	^ type hash bitXor: bytes hash
 ]
 
+{ #category : 'copying' }
+CwBlob >> postCopy [
+	"Nobody can change the bytes, so both have the same ones."
+
+	super postCopy.
+	type := type copy
+]
+
 { #category : 'printing' }
 CwBlob >> printOn: aStream [
 

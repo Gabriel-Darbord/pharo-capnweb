@@ -10,11 +10,12 @@
     "ws": "8.21.1"
   },
   "scripts": {
-    "check": "npm run vectors && npm run reference-tests && npm run four-ways && npm run coverage && npm run page",
+    "check": "npm run vectors && npm run reference-tests && npm run four-ways && npm run coverage && npm run long-messages && npm run page",
     "vectors": "node vectors.mjs --check",
     "reference-tests": "node reference.mjs && vitest run",
     "four-ways": "node four-ways.mjs",
     "coverage": "node coverage.mjs",
+    "long-messages": "node long-messages.mjs",
     "page": "node page.mjs"
   }
 }

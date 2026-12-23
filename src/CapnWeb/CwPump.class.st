@@ -1,7 +1,7 @@
 "
 I bring the chunks of a `CwReadableStream` of this side through a pipe to the other side. A session makes me when it sends such a stream. `id` is the number of the pipe.
 
-I have a process of my own, because reading may wait for a file or for a socket. When one side breaks, I tell the other one. When the session ends, it stops me.
+I have a process of my own, because reading may wait for a file or for a socket. When one side breaks, I tell the other one, and the chunk that I was writing is given back with its stubs. When the session ends, it stops me.
 "
 Class {
 	#name : 'CwPump',
@@ -49,10 +49,10 @@ CwPump >> drop [
 
 { #category : 'private' }
 CwPump >> failWith: anError [
-	"What was read before the error still arrives."
+	"What was read before the error still arrives, except for the chunk that could not be written."
 
 	writer flush.
-	stream cancel: anError.
+	stream discard: anError.
 	writer abort: (session errorFrom: anError)
 ]
 
@@ -89,8 +89,8 @@ CwPump >> start [
 
 { #category : 'running' }
 CwPump >> stop [
-	"The session is over, or the message that needed me cannot be sent."
+	"The session is over, or the message that needed me cannot be sent. My process may stop while a chunk waits for room."
 
 	process ifNotNil: [ CwTurn stop: process ].
-	CwTurn executor run: [ stream cancel ]
+	CwTurn executor run: [ stream discard: (CwError message: 'The reader is gone.') ]
 ]

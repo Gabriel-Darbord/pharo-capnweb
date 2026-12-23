@@ -99,6 +99,13 @@ CwNoSession >> refuseReference: aString of: aCwHook [
 	CwError signal: aString
 ]
 
+{ #category : 'accessing' }
+CwNoSession >> spend: anInteger [
+	"Nobody waits for this work."
+
+	
+]
+
 { #category : 'exporting' }
 CwNoSession >> unexport: aCollection [
 	"Nothing was exported."

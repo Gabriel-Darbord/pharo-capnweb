@@ -6,6 +6,29 @@ Class {
 	#tag : 'Sessions'
 }
 
+{ #category : 'private' }
+CwContainerTest >> addPartsOf: anObject to: aSet [
+	"Add every object that somebody could change through anObject. An empty object and the bytes of a blob never change."
+
+	(anObject isNil or: [ anObject isSymbol or: [ anObject isNumber or: [ anObject isKindOf: Boolean ] ] ]) ifTrue: [ ^ self ].
+	(anObject isCharacter or: [ (anObject isKindOf: DateAndTime) or: [ anObject class instSize + anObject basicSize = 0 ] ]) ifTrue: [
+		^ self ].
+	(aSet includes: anObject) ifTrue: [ ^ self ].
+	aSet add: anObject.
+	(anObject isKindOf: CwBlob) ifTrue: [ ^ self addPartsOf: anObject type to: aSet ].
+	1 to: anObject class instSize do: [ :index | self addPartsOf: (anObject instVarAt: index) to: aSet ].
+	anObject class isBits ifFalse: [ 1 to: anObject basicSize do: [ :index | self addPartsOf: (anObject basicAt: index) to: aSet ] ]
+]
+
+{ #category : 'private' }
+CwContainerTest >> partsOf: anObject [
+
+	| parts |
+	parts := IdentitySet new.
+	self addPartsOf: anObject to: parts.
+	^ parts
+]
+
 { #category : 'tests' }
 CwContainerTest >> testBlobAsAKeyInAResult [
 
@@ -41,6 +64,36 @@ CwContainerTest >> testBlobInASetForALocalStub [
 			self should: [ self wait: (stub value: each key) ] fail: 'TypeError' with: each value.
 			self should: [ CapnWeb serialize: each key ] fail: 'TypeError' with: each value ].
 	stub release
+]
+
+{ #category : 'tests' }
+CwContainerTest >> testCopySharesNothing [
+	"Neither side can change what the other one has."
+
+	self valueOfEveryKind keysAndValuesDo: [ :kind :value |
+			| copy |
+			copy := (CwPayload copying: value) value.
+			self assert: ((self partsOf: value) intersection: (self partsOf: copy)) isEmpty description: [ 'Both share a part of ' , kind ] ]
+]
+
+{ #category : 'tests' }
+CwContainerTest >> testElementsOfAMapShareNothing [
+	"One instruction makes the arguments of a call for each element, and a method may change what it gets."
+
+	| kinds seen |
+	kinds := self valueOfEveryKind.
+	kinds at: 'bytes' put: (kinds at: 'bytes') allButLast.
+	kinds keysAndValuesDo: [ :kind :value |
+			seen := OrderedCollection new.
+			self connectTo: [ :argument |
+					argument ifNil: [ #( 1 2 ) ] ifNotNil: [
+							seen add: argument.
+							0 ] ].
+			self wait: ((api value: nil) map: [ :each | api value: { ('key' -> value) } asDictionary ]).
+			self assert: seen size equals: 2.
+			self
+				assert: ((self partsOf: seen first) intersection: (self partsOf: seen second)) isEmpty
+				description: [ 'Both share a part of ' , kind ] ]
 ]
 
 { #category : 'tests' }
@@ -173,6 +226,55 @@ CwContainerTest >> testPromisesDeepInAValue [
 ]
 
 { #category : 'tests' }
+CwContainerTest >> testResultWithARequestKeepsItsSettings [
+	"A call takes the result of another one, and changes a setting deep inside."
+
+	| first second |
+	self connectTo: [ :request |
+			request
+				ifNil: [
+						(CwRequest url: 'https://example.com/')
+							optionAt: 'cf' put: { ('tags' -> { 'original' }) } asDictionary;
+							yourself ]
+				ifNotNil: [
+						((request options at: 'cf') at: 'tags') at: 1 put: 'changed'.
+						request ] ].
+	first := api value: nil.
+	second := api value: first.
+	self assert: (((self wait: second) options at: 'cf') at: 'tags') first equals: 'changed'.
+	self assert: (((self wait: first) options at: 'cf') at: 'tags') first equals: 'original'.
+	first release.
+	second release.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
+CwContainerTest >> testSettingThatIsNoJson [
+	"It is an error where the call is made, and nothing goes out."
+
+	| count circle |
+	count := self messages size.
+	circle := Array new: 1.
+	circle at: 1 put: circle.
+	{
+		(DateAndTime now -> 'Cannot serialize value').
+		([ :x | x ] -> 'Cannot serialize value').
+		(Float nan -> 'Cannot serialize value').
+		(circle -> 'maximum allowed depth') } do: [ :each |
+			self
+				should: [
+						api call: 'echo' with: ((CwRequest url: 'https://example.com/')
+								 optionAt: 'cf' put: { each key };
+								 yourself) ]
+				fail: (each value first = $C
+						 ifTrue: [ 'TypeError' ]
+						 ifFalse: [ 'Error' ])
+				with: each value ].
+	self assert: self messages size equals: count.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
 CwContainerTest >> testStubAsAKeyInAResult [
 
 	| result map |
@@ -213,4 +315,51 @@ CwContainerTest >> testStubInASetForALocalStub [
 						   yourself)))
 		equals: 8.
 	stub release
+]
+
+{ #category : 'private' }
+CwContainerTest >> valueOfEveryKind [
+	"All that can be sent, without references."
+
+	^ {
+		  ('strings' -> {
+			   'text' copy.
+			   ('w' , (String with: (Character value: 8364))).
+			   #symbol }).
+		  ('plain' -> {
+			   nil.
+			   true.
+			   1.
+			   2.5.
+			   DateAndTime now.
+			   CwUndefined default.
+			   (1 bitShift: 80) }).
+		  ('bytes' -> {
+			   #[ 1 2 3 ] copy.
+			   (CwTypedArray type: 'Int8Array' copy bytes: #[ 1 2 ] copy).
+			   (CwBlob type: 'text/plain' copy bytes: #[ 4 5 ]) }).
+		  ('map' -> (CwMap new
+			    at: 'key' copy put: { 'value' copy };
+			    yourself)).
+		  ('set' -> (CwSet withAll: { 'element' copy })).
+		  ('url' -> (CwUrl text: 'https://example.com/' copy)).
+		  ('regexp' -> (CwRegExp source: 'a+' copy flags: 'g' copy)).
+		  ('error' -> ((CwError name: 'Custom' copy message: 'message' copy)
+			    stack: 'stack' copy;
+			    propertyAt: 'list' copy put: { 'property' copy };
+			    yourself)).
+		  ('headers' -> (CwHeaders withPairs: { {
+				    'x-one' copy.
+				    'one' copy } })).
+		  ('request' -> ((CwRequest url: 'https://example.com/' copy)
+			    method: 'POST' copy;
+			    headerAt: 'x-two' copy put: 'two' copy;
+			    body: 'body' copy;
+			    optionAt: 'cf' copy put: { ('tags' copy -> { 'tag' copy }) } asDictionary;
+			    yourself)).
+		  ('response' -> (CwResponse new
+			    statusText: 'Fine' copy;
+			    headerAt: 'x-three' copy put: 'three' copy;
+			    body: #[ 6 7 ] copy;
+			    yourself)) } asOrderedDictionary
 ]

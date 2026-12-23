@@ -53,6 +53,14 @@ CwRegExp >> hash [
 	^ source hash bitXor: flags hash
 ]
 
+{ #category : 'copying' }
+CwRegExp >> postCopy [
+
+	super postCopy.
+	source := source copy.
+	flags := flags copy
+]
+
 { #category : 'printing' }
 CwRegExp >> printOn: aStream [
 

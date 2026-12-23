@@ -66,7 +66,7 @@ CwExecutor >> callAdded [
 	"Count a call that waits for something: its turn, or a result that is not there yet."
 
 	waitingCount >= self limits maxWaitingCalls ifTrue: [
-		self overflow: ('More than {1} calls wait.' format: { self limits maxWaitingCalls }) ].
+		self overflow: (CwError message: ('More than {1} calls wait.' format: { self limits maxWaitingCalls })) ].
 	waitingCount := waitingCount + 1
 ]
 
@@ -126,8 +126,7 @@ CwExecutor >> hold: anInteger [
 	"Count bytes or characters that wait in memory for the other side."
 
 	heldSize := heldSize + anInteger.
-	heldSize > self limits maxWaitingBytes ifTrue: [
-		self overflow: ('More than {1} bytes wait in memory.' format: { self limits maxWaitingBytes }) ]
+	heldSize > self limits maxWaitingBytes ifTrue: [ self overflow: self limits tooMuchMemory ]
 ]
 
 { #category : 'initialization' }
@@ -184,12 +183,11 @@ CwExecutor >> options: aCwOptions [
 ]
 
 { #category : 'private' }
-CwExecutor >> overflow: aString [
+CwExecutor >> overflow: aCwError [
+	"The other side asked for too much."
 
-	| error |
-	error := CwError message: aString.
-	overflowBlock value: error.
-	error signal
+	overflowBlock value: aCwError.
+	aCwError signal
 ]
 
 { #category : 'running' }
@@ -250,7 +248,7 @@ CwExecutor >> spend: anInteger [
 	"Count some work that the library does for the other side."
 
 	steps := steps + anInteger.
-	steps > self limits maxSteps ifTrue: [ self overflow: 'One message caused too much work.' ]
+	steps > self limits maxSteps ifTrue: [ self overflow: self limits tooMuchWork ]
 ]
 
 { #category : 'private' }

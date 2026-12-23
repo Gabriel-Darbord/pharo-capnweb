@@ -44,17 +44,23 @@ The message for a value that cannot be sent names its class, and nothing of its 
 | `maxBigIntDigits` | the characters of a bigint |
 | `maxReferences` | the calls and objects that a peer holds here, its objects that this side holds, and the calls of this side that wait for a result: each of the three |
 | `maxWaitingCalls` | the calls that came and are not finished |
-| `maxSteps` | the work that one message causes in the library itself, such as copies in a `map` |
-| `maxWaitingBytes` | the memory that a peer makes this side keep |
+| `maxSteps` | the work that one message causes in the library itself: each value that is read, and each copy in a `map` |
+| `maxWaitingBytes` | the memory that a peer makes this side keep, and the memory for the values of one message |
 | `callTimeout` | the time of one call, with the time in which it waits, also for its arguments |
 | `batchTimeout` | the time of one HTTP request, with all its calls, and then once more for the calls whose result nobody asked for |
-| `maxSilence` | the time after which a silent WebSocket is asked whether somebody is there |
+| `maxSilence` | the time after which a silent WebSocket is asked whether somebody is there, and the time to read the last messages |
 
 The first three are those of the JavaScript library, with the same defaults and the same messages. The others are of this library. `CwLimits new` has the defaults.
 
 A message that is damaged or goes beyond a limit ends its session, and only that one. The peer gets an `abort` message with the reason. This includes numbers that do not exist, and wrong counts in `release`, which the JavaScript library partly ignores.
 
-`maxWaitingBytes` also counts what a method answered, until the peer gives the result back. So a result that is larger ends the session: answer a [stream](streams.md) instead of a large blob, or raise the limit. The memory is an estimate, from the length of the strings and the number of the values.
+`maxWaitingBytes` also counts what a method answered, until the peer gives the result back. So a result that is larger ends the session: answer a [stream](streams.md) instead of a large blob, or raise the limit. The memory is an estimate, from the length of the strings and the number of the values, the keys and the containers.
+
+A short text can need much memory: an empty dictionary takes two characters in a message, and more than a hundred times as much in the image. So both limits count while the text is read, and stop at the first value that is too much. With the defaults, a message with more than about a million values is refused, and so is a much smaller number of dictionaries. A program that sends such a message on purpose can send it in parts, or raise the limits.
+
+The text of a message is read outside of the part of the library in which the sessions wait for each other. If the text is long, this happens at a low priority. So the other sessions become slower while a long message comes in, but they do not stop.
+
+When a session with a WebSocket is over, the peer has `maxSilence` to read what still waits for it. Then the connection is cut.
 
 Only one limit is not for the peer alone. If this side makes more calls than `maxReferences` before their results are there, the next call fails, and the session goes on. A method that calls an object of the peer in a loop is an example.
 

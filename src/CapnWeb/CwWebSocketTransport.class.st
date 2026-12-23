@@ -1,9 +1,9 @@
 "
 I am the transport of a session over a WebSocket, on either side. `CapnWeb connect:` makes me for a client, and `CwServerDelegate` for a server. One frame of text holds one message.
 
-Two processes serve me. The one that calls `run` reads until the connection ends. The other one writes what stands in `queue`, so that nobody in a turn ever waits for the network. If the other side reads too slowly and more than `maxWaitingBytes` wait there, the connection ends.
+Two processes serve me. The one that calls `run` reads until the connection ends. The other one writes what stands in `queue`, so that nobody in a turn ever waits for the network. The queue holds texts and frames, each with its size in memory. If the other side reads too slowly and more than `maxWaitingBytes` wait there, the connection ends.
 
-When my session is over, I send a close frame with the code 3000 and the reason, as the JavaScript library does. The other side has two seconds to answer it.
+When my session is over, I send a close frame with the code 3000 and the reason, as the JavaScript library does. The other side has `maxSilence` to read what stands before it, and then two seconds to answer it.
 
 When nothing arrives for `maxSilence`, I send a ping. If nothing comes back in the same time, the connection is lost.
 "
@@ -19,7 +19,8 @@ Class {
 		'queued',
 		'isClosing',
 		'readerDone',
-		'writerDone'
+		'writerDone',
+		'closeSent'
 	],
 	#category : 'CapnWeb-WebSocket',
 	#package : 'CapnWeb',
@@ -118,6 +119,19 @@ CwWebSocketTransport >> flush [
 ]
 
 { #category : 'private' }
+CwWebSocketTransport >> frameFor: anObject [
+
+	^ anObject isString
+		  ifTrue: [
+				  ZnWebSocketFrame new
+					  opcode: 1;
+					  final: true;
+					  body: anObject asCapnWebUtf8;
+					  yourself ]
+		  ifFalse: [ anObject ]
+]
+
+{ #category : 'private' }
 CwWebSocketTransport >> handleControlFrame: aZnWebSocketFrame [
 
 	aZnWebSocketFrame isPing ifTrue: [ self queue: (ZnWebSocketFrame pong: aZnWebSocketFrame body) ]
@@ -132,6 +146,7 @@ CwWebSocketTransport >> initialize [
 	queued := Semaphore new.
 	readerDone := Semaphore new.
 	writerDone := Semaphore new.
+	closeSent := Semaphore new.
 	isClosing := false
 ]
 
@@ -168,40 +183,46 @@ CwWebSocketTransport >> peerClosed: aZnWebSocketFrame [
 
 { #category : 'private' }
 CwWebSocketTransport >> prepareSocket [
-	"Zinc is made for one request and one answer, and a session is not like that.
-	The system holds a small message back until the other side has confirmed the one before, which takes 40 milliseconds on Linux. `TCP_NODELAY` sends it at once.
-	The server of Zinc gives a socket buffers of 4 KB. With so little room, a process that writes a long message may wait for ever while another one waits to read from the same socket, as happens here all the time. It was seen on macOS, with nothing but sockets."
+	"The one that Zinc opened is made for one request and one answer."
 
-	stream socket
-		setOption: 'TCP_NODELAY' value: 1;
-		setOption: 'SO_SNDBUF' value: self class bufferSize;
-		setOption: 'SO_RCVBUF' value: self class bufferSize
+	CwSocket takeOver: stream socket.
+	stream socket prepareFor: self class bufferSize
 ]
 
 { #category : 'private' }
 CwWebSocketTransport >> queue: aZnWebSocketFrame [
 
+	self queue: aZnWebSocketFrame size: aZnWebSocketFrame size
+]
+
+{ #category : 'private' }
+CwWebSocketTransport >> queue: anObject size: anInteger [
+	"anObject is a frame or the text of one."
+
 	CwTurn do: [
 			isClosing ifFalse: [
-					queuedSize := queuedSize + aZnWebSocketFrame size.
+					queuedSize := queuedSize + anInteger.
 					queuedSize > session limits maxWaitingBytes
 						ifTrue: [ self tooSlow ]
 						ifFalse: [
-								queue addLast: aZnWebSocketFrame.
+								queue addLast: anObject -> anInteger.
 								queued signal ] ] ]
 ]
 
 { #category : 'private' }
 CwWebSocketTransport >> queueClose: aByteArray [
-	"Nothing follows a close frame."
+	"Nothing follows a close frame. A peer that reads nothing must not keep the connection open."
 
 	CwTurn do: [
 			isClosing ifFalse: [
 					queue addLast: (ZnWebSocketFrame close
 							 body: aByteArray;
-							 yourself).
+							 yourself) -> 0.
 					isClosing := true.
-					queued signal ] ]
+					queued signal.
+					[ (closeSent waitTimeoutMilliseconds: session limits maxSilence asMilliSeconds) ifTrue: [ self destroy ] ]
+						forkAt: Processor userInterruptPriority
+						named: 'Cap''n Web end' ] ]
 ]
 
 { #category : 'private' }
@@ -242,8 +263,9 @@ CwWebSocketTransport >> run [
 
 { #category : 'sending' }
 CwWebSocketTransport >> send: aString [
+	"This happens in a turn. The writer makes a frame of aString later, because that takes a while if it is long."
 
-	self queue: (ZnWebSocketFrame text: aString)
+	self queue: aString size: aString byteSize
 ]
 
 { #category : 'accessing' }
@@ -270,12 +292,22 @@ CwWebSocketTransport >> tooSlow [
 ]
 
 { #category : 'private' }
+CwWebSocketTransport >> write: aZnWebSocketFrame [
+
+	aZnWebSocketFrame
+		masked: isClient;
+		writeOn: stream.
+	stream flush
+]
+
+{ #category : 'private' }
 CwWebSocketTransport >> writeFrames [
 	"This is the whole life of the writer."
 
 	[ [ self writeNextFrame ] whileTrue ]
 		on: Error
 		do: [ :error | self destroy ].
+	closeSent signal.
 	(readerDone waitTimeoutSeconds: 2) ifTrue: [ self destroy ].
 	writerDone signal
 ]
@@ -284,13 +316,14 @@ CwWebSocketTransport >> writeFrames [
 CwWebSocketTransport >> writeNextFrame [
 	"Answer whether another one may follow."
 
-	| frame |
+	| next frame |
 	queued wait.
-	frame := CwTurn do: [ queue removeFirst ].
-	frame
-		masked: isClient;
-		writeOn: stream.
-	stream flush.
-	CwTurn do: [ queuedSize := queuedSize - frame size ].
+	next := CwTurn do: [ queue removeFirst ].
+	CwLongWork
+		on: next value
+		do: [
+				frame := self frameFor: next key.
+				self write: frame ].
+	CwTurn do: [ queuedSize := queuedSize - next value ].
 	^ frame isClose not
 ]

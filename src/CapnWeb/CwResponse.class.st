@@ -67,6 +67,13 @@ CwResponse >> initialize [
 	statusText := ''
 ]
 
+{ #category : 'copying' }
+CwResponse >> postCopy [
+
+	super postCopy.
+	statusText := statusText copy
+]
+
 { #category : 'printing' }
 CwResponse >> printOn: aStream [
 

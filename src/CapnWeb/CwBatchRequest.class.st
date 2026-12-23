@@ -116,7 +116,7 @@ CwBatchRequest >> read: aString [
 
 	| end |
 	end := self endError.
-	(self messagesIn: aString) do: [ :each | session receive: each ].
+	self receiveAll: aString.
 	session inputEnded: end.
 	session isOpen ifTrue: [ session waitUntilIdle: options limits batchTimeout ].
 	session closed: end.

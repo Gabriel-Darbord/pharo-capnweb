@@ -153,7 +153,10 @@ CwHeaders >> pairs [
 CwHeaders >> postCopy [
 
 	super postCopy.
-	pairs := pairs copy
+	pairs := pairs collect: [ :each |
+			         {
+				         each first copy.
+				         each second copy } ]
 ]
 
 { #category : 'printing' }

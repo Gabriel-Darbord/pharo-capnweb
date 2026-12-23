@@ -158,8 +158,8 @@ CwError >> stack: aString [
 CwError >> withoutProperties [
 	"Answer a new error with my name and my message, which nobody has signalled yet."
 
-	^ (self class name: self name message: self messageText)
-		  stack: stack;
+	^ (self class name: self name copy message: self messageText copy)
+		  stack: stack copy;
 		  origin: origin;
 		  yourself
 ]

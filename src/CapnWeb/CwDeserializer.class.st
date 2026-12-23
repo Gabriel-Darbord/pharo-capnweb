@@ -5,7 +5,9 @@ I turn an expression of the protocol, as `CwJsonReader` read it, into a `CwPaylo
 
 An array that starts with a string is an instruction, such as `[""date"",1234]`. A plain array is wrapped in another one. My class side maps the name of each instruction to a method of mine. No name from the network is ever used as a selector.
 
-`importer` is the session, which knows the objects that the expression refers to.
+`importer` is the session, which knows the objects that the expression refers to. The JSON reader counted the values already. I tell the importer only what costs more than that.
+
+I run in a turn, while everybody waits. So I make no second copy of the arrays and dictionaries in the expression: they become a part of my result. Who needs the expression again uses `CwInstructionReader`.
 "
 Class {
 	#name : 'CwDeserializer',
@@ -77,15 +79,11 @@ CwDeserializer >> arrayAt: anInteger of: anArray [
 
 { #category : 'private' }
 CwDeserializer >> base64At: anInteger of: anArray [
-	"By default the decoder skips every character that it does not know."
 
 	| text |
-	text := (self stringAt: anInteger of: anArray) trimRight: [ :each | each = $= ].
-	text := text , (String new: text size negated \\ 4 withAll: $=).
-	^ [
-		  ZnBase64Encoder new
-			  whitespace: #separator;
-			  decode: text ]
+	text := self stringAt: anInteger of: anArray.
+	importer spend: text size // 64.
+	^ [ CwBase64 decode: text ]
 		  on: Error
 		  do: [ self refuseExpression: anArray ]
 ]
@@ -119,6 +117,7 @@ CwDeserializer >> headersFrom: aCollectionOfPairs [
 		 aCollectionOfPairs allSatisfy: [ :each |
 			 each isArray and: [ each size = 2 and: [ each allSatisfy: [ :part | part isString ] ] ] ] ]) ifFalse: [
 		CwError typeError: 'Request headers must be serialized as an array of pairs.' ].
+	aCollectionOfPairs do: [ :each | importer spend: each first size // 8 + (each second size // 16) ].
 	^ CwHeaders withPairs: aCollectionOfPairs
 ]
 
@@ -130,7 +129,7 @@ CwDeserializer >> hookOfCapture: anObject [
 			kind := anObject first.
 			kind = 'import' ifTrue: [ ^ (importer exportAt: anObject second) dup ].
 			kind = 'export' ifTrue: [ ^ importer importStub: anObject second ] ].
-	CwError typeError: 'unknown map capture: ' , ((CwJsonWriter write: anObject) truncateTo: 1000)
+	CwError typeError: 'unknown map capture: ' , (CwJsonWriter beginningOf: anObject)
 ]
 
 { #category : 'private' }
@@ -177,6 +176,12 @@ CwDeserializer >> isObject: anObject [
 ]
 
 { #category : 'private' }
+CwDeserializer >> keyFrom: aString [
+
+	^ aString
+]
+
+{ #category : 'private' }
 CwDeserializer >> pathAt: anInteger of: anArray [
 
 	| path |
@@ -195,11 +200,13 @@ CwDeserializer >> read: anExpression [
 
 { #category : 'reading - plain' }
 CwDeserializer >> readBigInt: anArray [
+	"The work grows with the square of the length, here and when the number is sent back."
 
 	| digits integer |
 	digits := self stringAt: 2 of: anArray.
 	digits size > limits maxBigIntDigits ifTrue: [
 		CwError typeError: ('Deserialized bigint exceeds maximum length of {1} digits.' format: { limits maxBigIntDigits }) ].
+	importer spend: digits size // 10 + (digits size squared // 20000).
 	(self isInteger: digits) ifFalse: [ self refuseExpression: anArray ].
 	integer := digits asInteger.
 	^ integer abs <= 9007199254740991
@@ -240,7 +247,7 @@ CwDeserializer >> readBytes: anArray [
 	anArray third isString ifFalse: [ CwError typeError: 'Unknown bytes type marker.' ].
 	^ anArray third = 'Uint8Array'
 		  ifTrue: [ bytes ]
-		  ifFalse: [ CwTypedArray type: anArray third bytes: bytes ]
+		  ifFalse: [ CwTypedArray type: (self stringAt: 3 of: anArray) bytes: bytes ]
 ]
 
 { #category : 'reading - plain' }
@@ -336,9 +343,11 @@ CwDeserializer >> readPropertiesOf: aCwError from: anArray [
 	| putter |
 	(self isObject: anArray fifth) ifFalse: [ self refuseExpression: anArray ].
 	putter := [ :key :value | aCwError propertyAt: key put: value ].
-	anArray fifth keysAndValuesDo: [ :key :value |
-		(#( 'name' 'message' 'stack' ) includes: key) ifFalse: [
-			aCwError propertyAt: key put: (self visit: value at: key placer: putter) ] ]
+	anArray fifth keysAndValuesDo: [ :name :value |
+			(#( 'name' 'message' 'stack' ) includes: name) ifFalse: [
+					| key |
+					key := self keyFrom: name.
+					aCwError propertyAt: key put: (self visit: value at: key placer: putter) ] ]
 ]
 
 { #category : 'reading - references' }
@@ -379,9 +388,11 @@ CwDeserializer >> readRequest: anArray [
 	request := CwRequest url: (self stringAt: 2 of: anArray).
 	settings := anArray third.
 	(self isObject: settings) ifFalse: [ self refuseExpression: anArray ].
-	(settings includesKey: 'signal') ifTrue: [ CwError typeError: 'A Request with a signal cannot be read: Pharo has no AbortSignal.' ].
+	(settings includesKey: 'signal') ifTrue: [
+		CwError typeError: 'A Request with a signal cannot be read: Pharo has no AbortSignal.' ].
 	settings keysAndValuesDo: [ :key :value |
-		(#( 'method' 'headers' 'body' 'duplex' ) includes: key) ifFalse: [ request optionAt: key put: value ] ].
+			(#( 'method' 'headers' 'body' 'duplex' ) includes: key) ifFalse: [
+				request optionAt: (self keyFrom: key) put: (self settingFrom: value) ] ].
 	request method: (self stringSetting: 'method' of: settings default: 'GET').
 	settings at: 'headers' ifPresent: [ :pairs | request headers: (self headersFrom: pairs) ].
 	request body: (self readBody: (settings at: 'body' ifAbsent: [ nil ]) of: 'Request').
@@ -421,10 +432,12 @@ CwDeserializer >> readUndefined: anArray [
 
 { #category : 'reading - plain' }
 CwDeserializer >> readUrl: anArray [
+	"The scheme is all that I look at."
 
 	| url |
 	self check: anArray hasSize: 2.
 	url := CwUrl text: (self stringAt: 2 of: anArray).
+	importer spend: (url text indexOf: $:) // 8.
 	url isAbsolute ifFalse: [ CwError typeError: 'Invalid URL' ].
 	^ url
 ]
@@ -454,7 +467,14 @@ CwDeserializer >> referenceIn: anArray [
 { #category : 'private' }
 CwDeserializer >> refuseExpression: anArray [
 
-	CwError typeError: 'unknown special value: ' , ((CwJsonWriter write: anArray) truncateTo: 1000)
+	CwError typeError: 'unknown special value: ' , (CwJsonWriter beginningOf: anArray)
+]
+
+{ #category : 'private' }
+CwDeserializer >> settingFrom: anObject [
+	"The setting of a request is plain JSON."
+
+	^ anObject
 ]
 
 { #category : 'private' }
@@ -479,7 +499,7 @@ CwDeserializer >> stringSetting: aString of: aDictionary default: anotherString 
 	| value |
 	value := aDictionary at: aString ifAbsent: [ anotherString ].
 	value isString ifFalse: [ CwError typeError: 'Invalid ' , aString ].
-	^ value
+	^ self visitString: value
 ]
 
 { #category : 'visiting' }
@@ -490,12 +510,19 @@ CwDeserializer >> visitBoolean: aBoolean [
 
 { #category : 'visiting' }
 CwDeserializer >> visitDictionary: aDictionary [
+	"The JSON reader made it for this message only, so it can hold the result."
 
-	| result putter |
-	result := OrderedDictionary new.
-	putter := [ :key :value | result at: key put: value ].
-	aDictionary keysAndValuesDo: [ :key :value | result at: key put: (self visit: value at: key placer: putter) ].
-	^ result
+	| putter |
+	putter := [ :key :value | aDictionary at: key put: value ].
+	aDictionary associationsDo: [ :each | each value: (self visit: each value at: each key placer: putter) ].
+	^ aDictionary
+]
+
+{ #category : 'visiting' }
+CwDeserializer >> visitEach: anArray [
+	"The JSON reader made it for this message only, so it can hold the result."
+
+	^ self visitEach: anArray into: anArray
 ]
 
 { #category : 'visiting' }
@@ -518,11 +545,13 @@ CwDeserializer >> visitNil: anUndefinedObject [
 
 { #category : 'visiting' }
 CwDeserializer >> visitSequence: anArray [
+	"What an instruction stands for costs more than a plain value."
 
 	| tag reader |
 	(anArray size = 1 and: [ anArray first isArray ]) ifTrue: [ ^ self visitEach: anArray first ].
 	tag := anArray ifEmpty: [ nil ] ifNotEmpty: [ anArray first ].
 	reader := self class readers at: tag ifAbsent: [ self refuseExpression: anArray ].
+	importer spend: 4.
 	^ self perform: reader with: anArray
 ]
 
