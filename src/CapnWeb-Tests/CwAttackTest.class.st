@@ -74,6 +74,44 @@ CwAttackTest >> testCallThatNeverEnds [
 ]
 
 { #category : 'tests' }
+CwAttackTest >> testDefaultLimits [
+	"The first three are those of the JavaScript library."
+
+	| limits |
+	limits := CwLimits new.
+	self assert: limits maxBigIntDigits equals: 16384.
+	self assert: limits maxDepth equals: 256.
+	self assert: limits maxMessageSize equals: 32 * 1024 * 1024.
+	self connectTo: [ :x | x ].
+	{
+		12345678901234567890.
+		#( #( 1 2 3 ) ).
+		((1 bitShift: 4096) + 123456789) negated } do: [ :each | self assert: (self wait: (api value: each)) equals: each ]
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testLimitsOfOneSession [
+
+	{
+		('["bigint","-123"]' -> nil).
+		('["bigint","12345"]' -> 'maximum length').
+		('["bigint","-1234"]' -> 'maximum length').
+		('[[1]]' -> nil).
+		('[[[[[[[[[[1]]]]]]]]]]' -> 'maximum allowed message depth').
+		('["pipeline",0,["a"],[["pipeline",0,["a"],[["pipeline",0,["a"],[["pipeline",0,["a"],[1]]]]]]]]' -> 'maximum allowed message depth') } do: [ :each |
+			self connectTo: [ :x | x ] options: (CwOptions new
+					 limits: (CwLimits new
+							  maxBigIntDigits: 4;
+							  maxDepth: 4;
+							  yourself);
+					 yourself).
+			clientTransport send: '["push",' , each key , ']'.
+			each value ifNil: [ self assert: server isOpen ] ifNotNil: [ :words |
+					self deny: server isOpen.
+					self assert: (server abortReason messageText includesSubstring: words) ] ]
+]
+
+{ #category : 'tests' }
 CwAttackTest >> testMessageThatIsTooLong [
 
 	| peer |
@@ -89,6 +127,23 @@ CwAttackTest >> testMessageThatIsTooLong [
 	clientTransport send: '["push",["pipeline",0,["square"],[1234]]]'.
 	self deny: server isOpen.
 	self assert: (peer texts last includesSubstring: 'exceeds maximum size of 40 UTF-16 code units')
+]
+
+{ #category : 'tests' }
+CwAttackTest >> testNestingThatIsAllowed [
+	"Calls inside of calls, and a value just as deep as this side may send one."
+
+	| text value |
+	self connectTo: [ :x | x ].
+	text := '1'.
+	64 timesRepeat: [ text := '["pipeline",0,[],[{1}]]' format: { text } ].
+	clientTransport send: ('["push",{1}]' format: { text }).
+	self assert: server isOpen.
+	self connectTo: [ :x | 'here' ].
+	value := 1.
+	250 timesRepeat: [ value := { value } ].
+	self assert: (self wait: (api value: value)) equals: 'here'.
+	self assert: server isOpen
 ]
 
 { #category : 'tests' }

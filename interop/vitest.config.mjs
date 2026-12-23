@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     root: import.meta.dirname,
     globalSetup: ["pharo-address.mjs"],
-    include: [".reference/__tests__/index.test.ts"],
+    include: ["index", "limits", "flow-control"].map(name => `.reference/__tests__/${name}.test.ts`),
     exclude: [],
     testNamePattern: /^(HTTP requests|WebSockets) /,
   },

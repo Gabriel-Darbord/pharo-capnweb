@@ -69,6 +69,14 @@ CwValueTest >> testBigIntLimit [
 		description: 'digits'
 ]
 
+{ #category : 'tests' }
+CwValueTest >> testBlobNeedsASession [
+
+	self assertRefused: (CwBlob type: 'text/plain' bytes: #[ 1 ]) naming: 'without an RPC session'.
+	#( '["blob"]' '["blob","text/plain"]' '["blob",5,["readable",1]]' '["blob","text/plain",5]' ) do: [ :each |
+		self should: [ CapnWeb deserialize: each ] raise: CwError ]
+]
+
 { #category : 'tests - bytes' }
 CwValueTest >> testBytes [
 
@@ -172,6 +180,32 @@ CwValueTest >> testErrorKeepsItsProperties [
 	self assert: error isWrittenAs: '["error","Error","no",null,{"code":5,"last":[[1]]}]'
 ]
 
+{ #category : 'tests' }
+CwValueTest >> testErrorWithErrors [
+	"An `AggregateError` of JavaScript keeps its list, and a `cause` may be any value."
+
+	| error |
+	error := CapnWeb deserialize:
+		         '["error","AggregateError","many",null,{"errors":[[["error","TypeError","one"],["error","RangeError","two"]]],"cause":"a word"}]'.
+	self assert: ((error propertyAt: 'errors') collect: [ :each | each name ]) equals: #( 'TypeError' 'RangeError' ).
+	self assert: (error propertyAt: 'cause') equals: 'a word'.
+	error := CapnWeb deserialize: (CapnWeb serialize: error).
+	self assert: (error propertyAt: 'errors') second messageText equals: 'two'
+]
+
+{ #category : 'tests' }
+CwValueTest >> testErrorWithNamesOfJavaScript [
+	"In JavaScript a hostile name could reach the prototype of every object. Here it is a name like the others."
+
+	#( 'constructor' 'toString' '__proto__' 'hasOwnProperty' ) do: [ :name |
+			| error |
+			error := CapnWeb deserialize: ('["error","{1}","text",null,\{"{1}":true,"code":200\}]' format: { name }).
+			self assert: error class equals: CwError.
+			self assert: error name equals: name.
+			self assert: error messageText equals: 'text'.
+			self assert: (error propertyAt: 'code') equals: 200 ]
+]
+
 { #category : 'tests - errors' }
 CwValueTest >> testErrors [
 
@@ -184,6 +218,19 @@ CwValueTest >> testErrors [
 	self assert: (error propertyAt: 'code') equals: 5.
 	self assert: (error propertyAt: 'cause') messageText equals: 'why'.
 	self assert: (error propertyAt: 'other') equals: CwUndefined default
+]
+
+{ #category : 'tests' }
+CwValueTest >> testErrorsOfOlderPeers [
+	"An error grew over time from three parts to five."
+
+	| error |
+	error := CapnWeb deserialize: '["error","TypeError","no"]'.
+	self assert: error stack isNil.
+	self assertEmpty: error properties.
+	error := CapnWeb deserialize: '["error","TypeError","no","at line 1"]'.
+	self assert: error stack equals: 'at line 1'.
+	self assertEmpty: error properties
 ]
 
 { #category : 'tests - numbers' }
@@ -239,6 +286,14 @@ CwValueTest >> testIntegers [
 	self assertKept: -5 as: '-5'.
 	self assertKept: 9007199254740991 as: '9007199254740991'.
 	self assertKept: -9007199254740991 as: '-9007199254740991'
+]
+
+{ #category : 'tests' }
+CwValueTest >> testLargeBytes [
+
+	| bytes |
+	bytes := ByteArray new: 1048576 withAll: 61.
+	self assert: (CapnWeb deserialize: (CapnWeb serialize: bytes)) equals: bytes
 ]
 
 { #category : 'tests - numbers' }

@@ -97,6 +97,22 @@ CwWritableStreamTest >> testAsResult [
 ]
 
 { #category : 'tests' }
+CwWritableStreamTest >> testChunkThatCannotBeSent [
+	"The object that came with it is given back."
+
+	| counter |
+	counter := CwTestCounter from: 0.
+	self serveWriter: [ :out |
+			out nextPut: {
+					counter.
+					Object new } ].
+	self should: [ self wait: (api value: stream) ] fail: 'TypeError' with: 'Cannot serialize value\: an Object'.
+	self waitUntil: [ counter isGone ].
+	self assert: counter isGone.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
 CwWritableStreamTest >> testDisconnect [
 
 	| isWriting |

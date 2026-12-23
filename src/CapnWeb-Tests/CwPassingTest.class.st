@@ -71,6 +71,36 @@ CwPassingTest >> testObjectThatComesTwice [
 ]
 
 { #category : 'tests' }
+CwPassingTest >> testPromisesThroughAProgramInTheMiddle [
+	"A promise may come from the caller, from the program behind, or from one more session. The program in the middle gives its own reference back while the promise still waits, and this is no failure of the promise."
+
+	| pair near middle other resolver result made |
+	pair := CwMemoryTransport pair.
+	near := CwSession on: pair first main: nil options: CwOptions new.
+	middle := CwSession on: pair second main: api dup options: CwOptions new.
+	pair first session: near.
+	pair second session: middle.
+	made := near remoteMain call: 'makeCounter' with: 4.
+	self assert: (self wait: (near remoteMain call: 'incrementCounter' with: made with: 2)) equals: 6.
+	resolver := CwResolver new.
+	result := near remoteMain call: 'incrementCounter' with: resolver promise with: 2.
+	result fetch.
+	20 milliSeconds wait.
+	resolver resolve: (CwTestCounter from: 4).
+	self assert: (self wait: result) equals: 6.
+	made release.
+	made := api call: 'makeCounter' with: 10.
+	self assert: (self wait: (near remoteMain call: 'incrementCounter' with: made with: 2)) equals: 12.
+	made release.
+	resolver promise release.
+	self assertEmpty: (pair first log select: [ :each | each beginsWith: '["reject"' ]).
+	self waitUntil: [ near exportCount = 1 and: [ near importCount = 1 ] ].
+	self assert: near exportCount equals: 1.
+	self assert: near importCount equals: 1.
+	near close
+]
+
+{ #category : 'tests' }
 CwPassingTest >> testReturnedObject [
 
 	| counter |

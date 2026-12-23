@@ -7,12 +7,40 @@ Class {
 }
 
 { #category : 'tests' }
+CwContainerTest >> testBlobAsAKeyInAResult [
+
+	self connectTo: [
+			CwMap new
+				at: (CwBlob bytes: #[ 1 2 ]) put: 1;
+				yourself ].
+	self should: [ self wait: api value ] fail: 'TypeError' with: '^Cannot serialize a Blob as a key of a Map'.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
 CwContainerTest >> testBlobInASet [
 
 	self
 		should: [ api call: 'square' with: (Set with: (CwBlob bytes: #[ 1 2 ])) ]
 		fail: 'TypeError'
 		with: '^Cannot serialize a Blob as an element of a Set'
+]
+
+{ #category : 'tests' }
+CwContainerTest >> testBlobInASetForALocalStub [
+	"The rules are those of a call that is sent, so that nothing changes when the object moves to the other side."
+
+	| stub blob |
+	stub := CwStub on: [ :x | x ].
+	blob := CwBlob bytes: #[ 1 2 ].
+	{
+		((Set with: blob) -> 'Cannot serialize a Blob as an element of a Set').
+		((CwMap new
+			  at: blob put: 1;
+			  yourself) -> 'Cannot serialize a Blob as a key of a Map') } do: [ :each |
+			self should: [ self wait: (stub value: each key) ] fail: 'TypeError' with: each value.
+			self should: [ CapnWeb serialize: each key ] fail: 'TypeError' with: each value ].
+	stub release
 ]
 
 { #category : 'tests' }
@@ -55,6 +83,29 @@ CwContainerTest >> testPromiseInASet [
 	self assertCollection: (self wait: (api value: #( 1 2 ) asSet)) elements hasSameElements: #( 1 2 ).
 	promise release.
 	self assertNothingLeft
+]
+
+{ #category : 'tests' }
+CwContainerTest >> testPromiseInASetForALocalStub [
+	"A promise can be a value of a map, but no key and no element of a set."
+
+	| stub promise result |
+	stub := CwStub on: [ :x | x ].
+	promise := stub value: 7.
+	self should: [ self wait: (stub value: (Set with: promise)) ] fail: 'TypeError' with: 'promise as an element of a Set'.
+	self
+		should: [
+				self wait: (stub value: (CwMap new
+							  at: promise put: 1;
+							  yourself)) ]
+		fail: 'TypeError'
+		with: 'promise as a key of a Map'.
+	result := self wait: (stub value: (CwMap new
+				            at: 'a' put: promise;
+				            yourself)).
+	self assert: (result at: 'a') equals: 7.
+	promise release.
+	stub release
 ]
 
 { #category : 'tests' }
@@ -122,6 +173,22 @@ CwContainerTest >> testPromisesDeepInAValue [
 ]
 
 { #category : 'tests' }
+CwContainerTest >> testStubAsAKeyInAResult [
+
+	| result map |
+	self connectTo: [
+			CwMap new
+				at: (CwTestCounter from: 7) put: 'counter';
+				yourself ].
+	result := api value.
+	map := self wait: result.
+	self assert: map values asArray equals: #( 'counter' ).
+	self assert: (self wait: (map keys anyOne call: 'increment')) equals: 8.
+	result release.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
 CwContainerTest >> testStubInASet [
 
 	| counter result |
@@ -130,4 +197,20 @@ CwContainerTest >> testStubInASet [
 	result := self wait: (api value: (Set with: counter)).
 	self assert: result elements asArray equals: #( 6 ).
 	self assertNothingLeft
+]
+
+{ #category : 'tests' }
+CwContainerTest >> testStubInASetForALocalStub [
+
+	| stub |
+	stub := CwStub on: [ :x | self wait: (x elements anyOne call: 'increment') ].
+	self assert: (self wait: (stub value: (Set with: (CwTestCounter from: 5)))) equals: 6.
+	stub release.
+	stub := CwStub on: [ :x | self wait: (x keys anyOne call: 'increment') ].
+	self
+		assert: (self wait: (stub value: (CwMap new
+						   at: (CwTestCounter from: 7) put: 1;
+						   yourself)))
+		equals: 8.
+	stub release
 ]

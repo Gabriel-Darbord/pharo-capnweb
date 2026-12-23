@@ -7,6 +7,25 @@ Class {
 }
 
 { #category : 'tests' }
+CwErrorSendingTest >> testBlockTakesAPropertyAway [
+
+	| error |
+	self
+		connectTo: [
+				(CwError message: 'with-secret')
+					propertyAt: 'code' put: 'E_OK';
+					propertyAt: 'secret' put: 'swordfish';
+					signal ]
+		options: (CwOptions new
+				 onSendError: [ :each |
+						 each properties removeKey: 'secret'.
+						 each ];
+				 yourself).
+	error := self should: [ self wait: api value ] fail: 'Error' with: 'with-secret'.
+	self assert: error properties keys asArray equals: #( 'code' )
+]
+
+{ #category : 'tests' }
 CwErrorSendingTest >> testErrorIsReplaced [
 
 	| error |
@@ -96,6 +115,38 @@ CwErrorSendingTest >> testPropertiesArrive [
 	self assert: (error propertyAt: 'code') equals: 'E_RICH'.
 	self assert: ((error propertyAt: 'details') at: 'count') equals: 7.
 	self assert: (error propertyAt: 'cause') name equals: 'RangeError'.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
+CwErrorSendingTest >> testPropertiesOfEveryKind [
+	"Values that belong to nobody arrive with an error, headers included. A property that cannot be sent is left out, and so is one that contains itself."
+
+	| error cycle kept |
+	cycle := OrderedDictionary new.
+	cycle at: 'self' put: cycle.
+	kept := OrderedDictionary newFromPairs: {
+			        'bytes'.
+			        #[ 1 2 3 ].
+			        'date'.
+			        (DateAndTime fromUnixTime: 1234567890).
+			        'big'.
+			        123456789012345678901234567890.
+			        'headers'.
+			        (CwHeaders new
+				         at: 'X-Reason' add: 'test';
+				         yourself) }.
+	self connectTo: [
+			| sent |
+			sent := CwError message: 'heavy'.
+			kept keysAndValuesDo: [ :key :value | sent propertyAt: key put: value ].
+			sent
+				propertyAt: 'cycle' put: cycle;
+				propertyAt: 'bad' put: Object new;
+				signal ].
+	error := self should: [ self wait: api value ] fail: 'Error' with: '^heavy$'.
+	self assertCollection: error properties keys hasSameElements: kept keys.
+	kept keysAndValuesDo: [ :key :value | self assert: (error propertyAt: key) equals: value ].
 	self assertNothingLeft
 ]
 

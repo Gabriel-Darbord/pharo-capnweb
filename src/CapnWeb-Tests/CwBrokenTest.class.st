@@ -37,6 +37,18 @@ CwBrokenTest >> testArgumentThatOutlivesTheCall [
 ]
 
 { #category : 'tests' }
+CwBrokenTest >> testBlockGivenAfterTheEnd [
+	"It runs at once."
+
+	| heard counter |
+	counter := self wait: (api call: 'makeCounter' with: 0).
+	self lose.
+	counter onBroken: [ :error | heard := error messageText ].
+	self waitUntil: [ heard isNotNil ].
+	self assert: heard equals: 'lost'
+]
+
+{ #category : 'tests' }
 CwBrokenTest >> testDupKeepsTheBlock [
 
 	| log counter other |
