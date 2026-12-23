@@ -26,6 +26,17 @@ export class Counter extends RpcTarget {
   }
 }
 
+// A value that no message can carry.
+class Unsendable {
+  secret = 1;
+}
+
+function cycle() {
+  const result = {};
+  result.self = result;
+  return result;
+}
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const bytesOf = text => new TextEncoder().encode(text);
 
@@ -73,6 +84,28 @@ export class ScenarioTarget extends RpcTarget {
 
   throwWithCause() { throw new Error("outer", { cause: new TypeError("inner") }); }
 
+  // Properties of every kind that a message can carry.
+  throwWithValues() {
+    throw Object.assign(new Error("heavy"), {
+      cause: "a text", bytes: new Uint8Array([1, 2, 3]), since: new Date(1234567), big: 123456789012345678901234567890n, headers: new Headers({ "x-reason": "test" }),
+    });
+  }
+
+  throwMany() { throw new AggregateError([new TypeError("one"), new RangeError("two")], "many"); }
+
+  // What cannot go with an error is left out.
+  throwWithOddities() {
+    throw Object.assign(new Error("odd"), { code: "E_ODD", counter: new Counter(1), bad: new Unsendable(), cycle: cycle(), mixed: [new Counter(1), new Unsendable()] });
+  }
+
+  throwOnlyOddities() { throw Object.assign(new Error("odd"), { bad: new Unsendable(), cycle: cycle() }); }
+  oddErrorInObject() { return { wrapped: Object.assign(new Error("odd"), { mixed: [new Counter(1), new Unsendable()], code: "E_ODD" }) }; }
+
+  fail(message) { throw Object.assign(new Error(message), { code: "E_ORIGINAL", secret: "swordfish", stack: "here" }); }
+  unsendable() { return { it: new Unsendable() }; }
+  cycle() { return cycle(); }
+  typedNumbers() { return new Uint16Array([1, 513, 65535]); }
+
   get settings() { return { color: "blue", sizes: [10, 20, 30] }; }
   get listener() { return new Counter(100); }
 
@@ -107,6 +140,9 @@ export class ScenarioTarget extends RpcTarget {
 
   giveBack(stub) { return { it: stub.dup() }; }
   setOfCounters() { return new Set([this.makeCounter(5)]); }
+
+  countersAsKeys() { return new Map([[this.makeCounter(5), 1]]); }
+  blobAsKey() { return new Map([[this.blob("no", ""), 1]]); }
 
   async incrementSet(set) {
     const results = [];
@@ -194,6 +230,12 @@ export class ScenarioTarget extends RpcTarget {
     for (const chunk of chunks) await writer.write(chunk);
     await writer.close();
     return "written";
+  }
+
+  // Writes one chunk, and is not done in the time of a scenario.
+  async writeAndWait(stream) {
+    await stream.getWriter().write("first");
+    await sleep(500);
   }
 
   async writeNested(data) { return this.writeTo(data.stream, ["nested"]); }

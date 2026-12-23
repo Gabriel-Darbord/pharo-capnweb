@@ -17,7 +17,8 @@ Class {
 		'variables',
 		'logs',
 		'records',
-		'sessions'
+		'sessions',
+		'raw'
 	],
 	#category : 'CapnWeb-Tests-Interop',
 	#package : 'CapnWeb-Tests',
@@ -109,6 +110,17 @@ CwScenarioPlayer >> buildCounter: aDictionary [
 ]
 
 { #category : 'forms' }
+CwScenarioPlayer >> buildCycle: aDictionary [
+
+	<scenarioForm: 'cycle'>
+	| cycle |
+	cycle := OrderedDictionary new.
+	^ cycle
+		  at: 'self' put: cycle;
+		  yourself
+]
+
+{ #category : 'forms' }
 CwScenarioPlayer >> buildDup: aDictionary [
 
 	<scenarioForm: 'dup'>
@@ -157,6 +169,16 @@ CwScenarioPlayer >> buildMapped: aDictionary [
 ]
 
 { #category : 'forms' }
+CwScenarioPlayer >> buildNested: aDictionary [
+	"The third part is a message, where `$` marks the place of the one inside."
+
+	<scenarioForm: 'nested'>
+	| parts |
+	parts := aDictionary at: '$nested'.
+	^ (1 to: parts first) inject: parts second into: [ :value :each | self fill: parts third with: value ]
+]
+
+{ #category : 'forms' }
 CwScenarioPlayer >> buildReadable: aDictionary [
 
 	<scenarioForm: 'readable'>
@@ -172,6 +194,23 @@ CwScenarioPlayer >> buildReference: aDictionary [
 
 	<scenarioForm: ''>
 	^ self at: (aDictionary at: '$')
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> buildReject: aDictionary [
+
+	<scenarioForm: 'reject'>
+	^ CwError signal: (aDictionary at: '$reject')
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> buildRepeat: aDictionary [
+
+	<scenarioForm: 'repeat'>
+	^ String
+		  new: (aDictionary at: '$repeat') second
+		  streamContents: [ :out |
+		  (aDictionary at: '$repeat') second timesRepeat: [ out nextPutAll: (aDictionary at: '$repeat') first ] ]
 ]
 
 { #category : 'forms' }
@@ -194,6 +233,13 @@ CwScenarioPlayer >> buildResponse: aDictionary [
 ]
 
 { #category : 'forms' }
+CwScenarioPlayer >> buildSame: aDictionary [
+
+	<scenarioForm: 'same'>
+	^ [ :value | self describe: value ]
+]
+
+{ #category : 'forms' }
 CwScenarioPlayer >> buildSet: aDictionary [
 
 	<scenarioForm: 'set'>
@@ -201,10 +247,24 @@ CwScenarioPlayer >> buildSet: aDictionary [
 ]
 
 { #category : 'forms' }
+CwScenarioPlayer >> buildStub: aDictionary [
+
+	<scenarioForm: 'stub'>
+	^ CwStub on: (self build: (aDictionary at: '$stub'))
+]
+
+{ #category : 'forms' }
 CwScenarioPlayer >> buildThrow: aDictionary [
 
 	<scenarioForm: 'throw'>
 	^ [ CwError typeError: (aDictionary at: '$throw') ]
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> buildUnsendable: aDictionary [
+
+	<scenarioForm: 'unsendable'>
+	^ Object new
 ]
 
 { #category : 'forms' }
@@ -271,6 +331,15 @@ CwScenarioPlayer >> fill: aCwMessageBody from: aDictionary [
 	^ aCwMessageBody
 ]
 
+{ #category : 'forms' }
+CwScenarioPlayer >> fill: anObject with: aValue [
+
+	anObject = '$' ifTrue: [ ^ aValue ].
+	^ anObject isArray
+		  ifTrue: [ anObject collect: [ :each | self fill: each with: aValue ] ]
+		  ifFalse: [ anObject ]
+]
+
 { #category : 'private' }
 CwScenarioPlayer >> get: aString [
 
@@ -285,6 +354,7 @@ CwScenarioPlayer >> initialize [
 	super initialize.
 	variables := Dictionary new.
 	logs := Dictionary new.
+	raw := Dictionary new.
 	records := OrderedCollection new.
 	sessions := OrderedCollection new
 ]
@@ -302,10 +372,10 @@ CwScenarioPlayer >> logAt: aString [
 ]
 
 { #category : 'private' }
-CwScenarioPlayer >> open: aString [
+CwScenarioPlayer >> open: aString on: aPath [
 
 	| session |
-	session := (CwWebSocketTransport connectTo: 'ws://' , address , '/api' main: nil options: CwOptions new) session.
+	session := (CwWebSocketTransport connectTo: 'ws://' , address , aPath main: nil options: CwOptions new) session.
 	sessions add: session.
 	variables at: aString put: session remoteMain
 ]
@@ -346,8 +416,8 @@ CwScenarioPlayer >> play [
 CwScenarioPlayer >> playSession [
 
 	over = 'batch' ifFalse: [
-			self open: 'api'.
-			^ self playSteps ].
+			self open: 'api' on: '/api'.
+			^ [ self playSteps ] ensure: [ raw do: [ :each | each close ] ] ].
 	CapnWeb batch: 'http://' , address , '/api' do: [ :api |
 			variables at: 'api' put: api.
 			self playSteps.
@@ -398,7 +468,7 @@ CwScenarioPlayer >> stepCall: anArray [
 CwScenarioPlayer >> stepConnect: anArray [
 
 	<scenarioStep: 'connect'>
-	self open: anArray first
+	self open: anArray first on: (anArray at: 2 ifAbsent: [ '/api' ])
 ]
 
 { #category : 'steps' }
@@ -432,6 +502,22 @@ CwScenarioPlayer >> stepEnd: anArray [
 ]
 
 { #category : 'steps' }
+CwScenarioPlayer >> stepFails: anArray [
+
+	<scenarioStep: 'fails'>
+	anArray do: [ :each |
+			records add: ([
+					 {
+						 'succeeds'.
+						 (self describe: (self at: each) wait) } ]
+					 on: CwError
+					 do: [ :error |
+							 {
+								 'fails'.
+								 error name } ]) ]
+]
+
+{ #category : 'steps' }
 CwScenarioPlayer >> stepHeard: anArray [
 
 	<scenarioStep: 'heard'>
@@ -452,7 +538,16 @@ CwScenarioPlayer >> stepNext: anArray [
 CwScenarioPlayer >> stepOnBroken: anArray [
 
 	<scenarioStep: 'onBroken'>
-	(self at: anArray first) onBroken: [ :error | (self logAt: anArray second) add: error messageText ]
+	(self at: anArray first) onBroken: [ :error |
+			(self logAt: anArray second) add: error messageText.
+			anArray at: 3 ifPresent: [ :name | (self at: name) release ] ]
+]
+
+{ #category : 'steps' }
+CwScenarioPlayer >> stepOpenRaw: anArray [
+
+	<scenarioStep: 'openRaw'>
+	raw at: anArray first put: (CwRawConnection to: 'ws://' , address , (anArray at: 2 ifAbsent: [ '/api' ]))
 ]
 
 { #category : 'steps' }
@@ -470,6 +565,24 @@ CwScenarioPlayer >> stepRead: anArray [
 ]
 
 { #category : 'steps' }
+CwScenarioPlayer >> stepReceive: anArray [
+
+	<scenarioStep: 'receive'>
+	records add: ((raw at: anArray first) next: anArray second)
+]
+
+{ #category : 'steps' }
+CwScenarioPlayer >> stepRefused: anArray [
+
+	<scenarioStep: 'refused'>
+	| message |
+	message := ((raw at: anArray first) next: 1) first.
+	records add: {
+			message first.
+			(message second at: 2) }
+]
+
+{ #category : 'steps' }
 CwScenarioPlayer >> stepRelease: anArray [
 
 	<scenarioStep: 'release'>
@@ -477,10 +590,36 @@ CwScenarioPlayer >> stepRelease: anArray [
 ]
 
 { #category : 'steps' }
+CwScenarioPlayer >> stepSend: anArray [
+
+	<scenarioStep: 'send'>
+	anArray allButFirst do: [ :each |
+			| message |
+			message := self build: each.
+			(raw at: anArray first) send: (message isString
+					 ifTrue: [ message ]
+					 ifFalse: [ CwJsonWriter write: message ]) ]
+]
+
+{ #category : 'steps' }
 CwScenarioPlayer >> stepSet: anArray [
 
 	<scenarioStep: 'set'>
 	variables at: anArray first put: (self build: anArray second)
+]
+
+{ #category : 'steps' }
+CwScenarioPlayer >> stepStatus: anArray [
+
+	<scenarioStep: 'status'>
+	| client |
+	client := ZnClient new.
+	client
+		beOneShot;
+		url: 'http://' , address , '/api';
+		method: anArray first asSymbol;
+		execute.
+	records add: client response code
 ]
 
 { #category : 'steps' }

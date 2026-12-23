@@ -73,7 +73,7 @@ function page() {
 These are all the tests of [index.test.ts](${link}/index.test.ts), [limits.test.ts](${link}/limits.test.ts) and [flow-control.test.ts](${link}/flow-control.test.ts) of the JavaScript library, at the commit that this library is checked against. Of ${all.length} tests, ${covered.length} are covered and ${all.length - covered.length} are left out with a reason.
 
 - **${fourWays.length} tests have a scenario.** A name in plain words is a scenario of [scenarios.mjs](../interop/scenarios.mjs). It runs with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo, and the outcomes must be the same.
-- **${covered.length - fourWays.length} tests have only a test in Pharo.** They look at what a program on the other side cannot see: the messages, a stub for a local object, the order of callbacks. Or they need a damaged message, or a network that stops at the right moment.
+- **${covered.length - fourWays.length} tests have only a test in Pharo.** They look at what a program on the other side cannot see, such as how the window of a stream grows, which messages a promise saves, or what happens inside while a session ends. Or the pinned npm package behaves differently from the commit.
 - The groups "HTTP requests" and "WebSockets" also run unchanged against a server of Pharo.
 ${groups.map(({ file, group, tests }) => `
 ## ${group ? `${group.replace(/ \(\d\)$/, "")}` : "Outside of the groups"}${file === "index.test.ts" ? "" : ` (${file})`}

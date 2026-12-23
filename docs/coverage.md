@@ -4,8 +4,8 @@
 
 These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb/blob/cf9c192b36bb9a09ce7bb7adb8919c74582c798c/__tests__/index.test.ts), [limits.test.ts](https://github.com/cloudflare/capnweb/blob/cf9c192b36bb9a09ce7bb7adb8919c74582c798c/__tests__/limits.test.ts) and [flow-control.test.ts](https://github.com/cloudflare/capnweb/blob/cf9c192b36bb9a09ce7bb7adb8919c74582c798c/__tests__/flow-control.test.ts) of the JavaScript library, at the commit that this library is checked against. Of 269 tests, 242 are covered and 27 are left out with a reason.
 
-- **108 tests have a scenario.** A name in plain words is a scenario of [scenarios.mjs](../interop/scenarios.mjs). It runs with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo, and the outcomes must be the same.
-- **134 tests have only a test in Pharo.** They look at what a program on the other side cannot see: the messages, a stub for a local object, the order of callbacks. Or they need a damaged message, or a network that stops at the right moment.
+- **187 tests have a scenario.** A name in plain words is a scenario of [scenarios.mjs](../interop/scenarios.mjs). It runs with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo, and the outcomes must be the same.
+- **55 tests have only a test in Pharo.** They look at what a program on the other side cannot see, such as how the window of a stream grows, which messages a promise saves, or what happens inside while a session ends. Or the pinned npm package behaves differently from the commit.
 - The groups "HTTP requests" and "WebSockets" also run unchanged against a server of Pharo.
 
 ## simple serialization
@@ -14,28 +14,28 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | --- | --- |
 | can serialize | `CwReferenceVectorsTest>>testReadAndWriteAgain`<br>`CwReferenceVectorsTest>>testCount`<br>values |
 | can deserialize | `CwReferenceVectorsTest>>testReadAndWriteAgain`<br>values |
-| throws an error if the value can't be serialized | `CwValueTest>>testRefuseWhatPharoCannotSay` |
-| throws an error for circular references | `CwValueTest>>testCycleIsAnError` |
+| throws an error if the value can't be serialized | `CwValueTest>>testRefuseWhatPharoCannotSay`<br>what cannot be sent |
+| throws an error for circular references | `CwValueTest>>testCycleIsAnError`<br>what cannot be sent |
 | can serialize complex nested structures | `CwValueTest>>testSequences`<br>`CwValueTest>>testDictionaries`<br>values |
-| throws errors for malformed deserialization data | `CwValueTest>>testUnknownInstructions`<br>`CwJsonTest>>testRefuseInvalidText` |
+| throws errors for malformed deserialization data | `CwValueTest>>testUnknownInstructions`<br>`CwJsonTest>>testRefuseInvalidText`<br>damaged messages |
 | can serialize large Uint8Array without stack overflow | `CwValueTest>>testLargeBytes` |
-| correctly serializes Uint8Array with trailing byte value 61 | `CwValueTest>>testLargeBytes` |
-| strips base64 padding from serialized bytes | `CwValueTest>>testBytes` |
+| correctly serializes Uint8Array with trailing byte value 61 | `CwValueTest>>testLargeBytes`<br>messages of a call |
+| strips base64 padding from serialized bytes | `CwValueTest>>testBytes`<br>messages of a call |
 | can serialize Uint8Array as legacy bytes without a type marker | `CwValueTest>>testBytes`<br>values |
 | can serialize Node.js Buffer as bytes | **Left out.** `Buffer` is a class of Node. In Pharo there is only `ByteArray`. |
 | can serialize ArrayBuffer as bytes with an ArrayBuffer marker | `CwValueTest>>testTypedArrays`<br>values |
 | can serialize typed array views as bytes with type markers | `CwValueTest>>testTypedArrayElements`<br>values |
-| serializes multi-byte numbers in little-endian wire order | `CwValueTest>>testTypedArrayElements` |
+| serializes multi-byte numbers in little-endian wire order | `CwValueTest>>testTypedArrayElements`<br>messages of a call |
 | can swap each multi-byte element's byte order | **Left out.** It tests a helper for machines that keep the high byte first. `CwTypedArray` reads the bytes in the order of the protocol on every machine. |
-| rejects byte lengths that are misaligned for typed arrays | `CwValueTest>>testWrongTypedArrays` |
-| throws for unknown bytes type markers | `CwValueTest>>testWrongTypedArrays` |
+| rejects byte lengths that are misaligned for typed arrays | `CwValueTest>>testWrongTypedArrays`<br>damaged messages |
+| throws for unknown bytes type markers | `CwValueTest>>testWrongTypedArrays`<br>damaged messages |
 | preserves Invalid Date values through serialization | `CwValueTest>>testDates`<br>values |
 
 ## blob serialization
 
 | Test of the reference | Here |
 | --- | --- |
-| rejects malformed blob wire values | `CwValueTest>>testBlobNeedsASession` |
+| rejects malformed blob wire values | `CwValueTest>>testBlobNeedsASession`<br>damaged messages |
 | throws when serializing Blob without an RPC session | `CwValueTest>>testBlobNeedsASession` |
 
 ## error serialization
@@ -45,18 +45,18 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | preserves dynamically-attached own properties | `CwErrorSendingTest>>testPropertiesArrive`<br>errors |
 | preserves class-field properties on Error subclasses | `CwErrorSendingTest>>testPropertiesArrive`<br>errors |
 | preserves built-in subclass identity when extras are present | `CwErrorSendingTest>>testPropertiesArrive`<br>errors |
-| emits the legacy 3-element form when there are no extras | `CwValueTest>>testErrors` |
-| emits 5 elements with null stack when extras are present but stack is absent | `CwValueTest>>testErrorKeepsItsProperties` |
+| emits the legacy 3-element form when there are no extras | `CwValueTest>>testErrors`<br>messages of a call |
+| emits 5 elements with null stack when extras are present but stack is absent | `CwValueTest>>testErrorKeepsItsProperties`<br>messages of a call |
 | round-trips nested supported types inside props | `CwErrorSendingTest>>testPropertiesOfEveryKind`<br>errors |
 | is decodable by a legacy 4-element decoder (new sender -> old receiver) | `CwValueTest>>testErrorKeepsItsProperties` |
-| decodes legacy 3- and 4-element forms (old sender -> new receiver) | `CwValueTest>>testErrorsOfOlderPeers` |
-| throws when decoding an error with a malformed props bag | `CwValueTest>>testMalformedErrors` |
+| decodes legacy 3- and 4-element forms (old sender -> new receiver) | `CwValueTest>>testErrorsOfOlderPeers`<br>messages of a call |
+| throws when decoding an error with a malformed props bag | `CwValueTest>>testMalformedErrors`<br>damaged messages |
 | round-trips Error.cause | `CwErrorSendingTest>>testPropertiesArrive`<br>errors |
-| round-trips a primitive cause | `CwValueTest>>testErrorWithErrors` |
-| round-trips AggregateError.errors with inner subclass identity | `CwValueTest>>testErrorWithErrors` |
-| silently drops properties whose values cannot be serialized | `CwValueTest>>testErrorKeepsItsProperties` |
-| silently drops cyclic property values | `CwErrorSendingTest>>testPropertiesOfEveryKind` |
-| never throws even when every extra property is unsupported | `CwErrorSendingTest>>testPropertyWithAnObjectIsLeftOut`<br>`CwErrorSendingTest>>testPropertiesOfEveryKind` |
+| round-trips a primitive cause | `CwValueTest>>testErrorWithErrors`<br>errors with values |
+| round-trips AggregateError.errors with inner subclass identity | `CwValueTest>>testErrorWithErrors`<br>errors with values |
+| silently drops properties whose values cannot be serialized | `CwValueTest>>testErrorKeepsItsProperties`<br>errors with values |
+| silently drops cyclic property values | `CwErrorSendingTest>>testPropertiesOfEveryKind`<br>errors with values |
+| never throws even when every extra property is unsupported | `CwErrorSendingTest>>testPropertyWithAnObjectIsLeftOut`<br>`CwErrorSendingTest>>testPropertiesOfEveryKind`<br>errors with values |
 
 ## Outside of the groups
 
@@ -70,13 +70,13 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 
 | Test of the reference | Here |
 | --- | --- |
-| supports wrapping an RpcTarget | `CwContainerTest>>testLocalStub` |
-| supports wrapping a function | `CwLocalStubTest>>testBlock` |
+| supports wrapping an RpcTarget | `CwContainerTest>>testLocalStub`<br>a stub for something of the client |
+| supports wrapping a function | `CwLocalStubTest>>testBlock`<br>a stub for something of the client |
 | supports wrapping an async function | `CwLocalStubTest>>testBlock` |
-| supports wrapping an arbitrary object | `CwLocalStubTest>>testDictionary` |
-| supports wrapping an object with nested stubs | `CwLocalStubTest>>testDictionary` |
-| supports wrapping an object with nested RpcTargets | `CwLocalStubTest>>testDictionary` |
-| supports wrapping an object with nested functions | `CwLocalStubTest>>testDictionary` |
+| supports wrapping an arbitrary object | `CwLocalStubTest>>testDictionary`<br>a stub for something of the client |
+| supports wrapping an object with nested stubs | `CwLocalStubTest>>testDictionary`<br>a stub for something of the client |
+| supports wrapping an object with nested RpcTargets | `CwLocalStubTest>>testDictionary`<br>a stub for something of the client |
+| supports wrapping an object with nested functions | `CwLocalStubTest>>testDictionary`<br>a stub for something of the client |
 | supports wrapping an object with nested async functions | `CwLocalStubTest>>testDictionary` |
 | supports wrapping an RpcTarget with nested stubs | an object behind a property |
 | supports wrapping an RpcTarget with nested RpcTargets | an object behind a property |
@@ -84,7 +84,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | exposes only prototype properties for RpcTarget, not instance properties | `CwInterfaceTest>>testNothingOfAnOrdinaryClass`<br>`CwAttackTest>>testAttacks` |
 | does not expose private methods starting with # | `CwInterfaceTest>>testNothingOfAnOrdinaryClass`<br>`CwAttackTest>>testAttacks` |
 | supports map() on nulls | `CwMapTest>>testNullAndUndefined`<br>map over something else |
-| supports map() on arrays | `CwMapTest>>testLocalValue` |
+| supports map() on arrays | `CwMapTest>>testLocalValue`<br>a stub for something of the client |
 | supports nested map() | `CwMapTest>>testNested`<br>map inside of map |
 | overrides toString() to at least specify the type | `CwLocalStubTest>>testPrintString` |
 
@@ -92,10 +92,10 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 
 | Test of the reference | Here |
 | --- | --- |
-| disposes nested stubs and RpcTargets when wrapping an object | `CwLocalStubTest>>testReleaseOfADictionary` |
+| disposes nested stubs and RpcTargets when wrapping an object | `CwLocalStubTest>>testReleaseOfADictionary`<br>a stub for something of the client is released |
 | only calls RpcTarget disposer when wrapping an RpcTarget with nested stubs | `CwLocalStubTest>>testReleaseOfAnObjectLeavesItsStubs` |
-| only disposes RpcTarget when all dups are disposed | `CwLocalStubTest>>testReleaseOfDups` |
-| makes disposal idempotent - duplicate dispose calls don't affect refcount | `CwLocalStubTest>>testReleaseOfDups` |
+| only disposes RpcTarget when all dups are disposed | `CwLocalStubTest>>testReleaseOfDups`<br>a stub for something of the client is released |
+| makes disposal idempotent - duplicate dispose calls don't affect refcount | `CwLocalStubTest>>testReleaseOfDups`<br>a stub for something of the client is released |
 
 ## basic rpc
 
@@ -105,12 +105,12 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | supports throwing errors | errors |
 | preserves own properties on thrown errors over RPC | errors |
 | preserves Error.cause on thrown errors over RPC | errors |
-| round-trips heavyweight-but-supported types attached to errors | `CwErrorSendingTest>>testPropertiesOfEveryKind` |
-| silently drops stub-valued error properties without leaking capabilities | `CwErrorSendingTest>>testPropertyWithAnObjectIsLeftOut` |
-| drops the whole error property when a stub is nested inside an unserializable value | `CwErrorSendingTest>>testPropertyIsLeftOutAsAWhole` |
+| round-trips heavyweight-but-supported types attached to errors | `CwErrorSendingTest>>testPropertiesOfEveryKind`<br>errors with values |
+| silently drops stub-valued error properties without leaking capabilities | `CwErrorSendingTest>>testPropertyWithAnObjectIsLeftOut`<br>errors with values |
+| drops the whole error property when a stub is nested inside an unserializable value | `CwErrorSendingTest>>testPropertyIsLeftOutAsAWhole`<br>errors with values |
 | supports .then(), .catch(), and .finally() on RPC promises | `CwCallTest>>testOnSuccessAndOnFailure` |
-| throws error when trying to send non-serializable argument | `CwCallTest>>testArgumentThatCannotBeSent` |
-| throws error when trying to return non-serializable result | `CwCallTest>>testResultThatCannotBeSent` |
+| throws error when trying to send non-serializable argument | `CwCallTest>>testArgumentThatCannotBeSent`<br>what cannot be sent |
+| throws error when trying to return non-serializable result | `CwCallTest>>testResultThatCannotBeSent`<br>what cannot be sent |
 | does not expose common Object properties on RpcTarget | inherited names<br>`CwAttackTest>>testAttacks` |
 | does not expose common Object properties on RpcTarget | inherited names |
 | supports passing async functions | a function of the client |
@@ -141,7 +141,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | Test of the reference | Here |
 | --- | --- |
 | rejects a promise sent inside a Set | sets and maps<br>`CwContainerTest>>testPromiseInASet` |
-| rejects a promise in a Set passed to a local stub | `CwContainerTest>>testPromiseInASetForALocalStub` |
+| rejects a promise in a Set passed to a local stub | `CwContainerTest>>testPromiseInASetForALocalStub`<br>sets and maps for something of the client |
 | rejects a Blob sent inside a Set | sets and maps<br>`CwContainerTest>>testBlobInASet` |
 | rejects a Blob in a Set returned to the caller | sets and maps |
 | rejects a Set containing a Blob in plain serialize() | `CwContainerTest>>testBlobInASetForALocalStub` |
@@ -150,8 +150,8 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | accepts a stub sent inside a Set | sets and maps<br>`CwContainerTest>>testStubInASet` |
 | accepts a stub pointing back at the peer inside a Set | sets and maps |
 | accepts a stub in a Set returned to the caller | sets and maps |
-| accepts a stub in a Set passed to a local stub | `CwContainerTest>>testStubInASetForALocalStub` |
-| rejects a promise arriving inside a Set from a peer | `CwContainerTest>>testPromiseThatArrivesInASet` |
+| accepts a stub in a Set passed to a local stub | `CwContainerTest>>testStubInASetForALocalStub`<br>sets and maps for something of the client |
+| rejects a promise arriving inside a Set from a peer | `CwContainerTest>>testPromiseThatArrivesInASet`<br>damaged messages |
 
 ## promises, Blobs, and stubs inside a Map
 
@@ -161,25 +161,25 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | substitutes multiple promise values at their own positions | sets and maps<br>`CwContainerTest>>testPromisesAsValuesOfAMap` |
 | leaves no residue when a promise is nested inside a Map key or value | sets and maps<br>`CwContainerTest>>testPromisesAsValuesOfAMap` |
 | substitutes Blobs in Map values returned to the caller | sets and maps |
-| substitutes promise values in a Map passed to a local stub | `CwContainerTest>>testPromiseInASetForALocalStub` |
+| substitutes promise values in a Map passed to a local stub | `CwContainerTest>>testPromiseInASetForALocalStub`<br>sets and maps for something of the client |
 | rejects a promise sent as a Map key | sets and maps<br>`CwContainerTest>>testPromiseAsAKeyOfAMap` |
-| rejects a promise key in a Map passed to a local stub | `CwContainerTest>>testPromiseInASetForALocalStub` |
+| rejects a promise key in a Map passed to a local stub | `CwContainerTest>>testPromiseInASetForALocalStub`<br>sets and maps for something of the client |
 | rejects a Blob sent as a Map key | sets and maps |
-| rejects a Blob key in a Map returned to the caller | `CwContainerTest>>testBlobAsAKeyInAResult` |
+| rejects a Blob key in a Map returned to the caller | `CwContainerTest>>testBlobAsAKeyInAResult`<br>an object as a key in a result |
 | rejects a Map with a Blob key in plain serialize() | `CwContainerTest>>testBlobInASetForALocalStub` |
 | accepts a Blob key in a Map passed to a local stub | **Left out.** Here a call on an object of the same image keeps the rules of a call that is sent, and gives the same error. So nothing changes when the object moves to the other side. |
 | accepts a stub sent as a Map key | sets and maps |
 | accepts a stub pointing back at the peer as a Map key | sets and maps |
-| accepts a stub as a Map key returned to the caller | `CwContainerTest>>testStubAsAKeyInAResult` |
-| accepts a stub as a Map key passed to a local stub | `CwContainerTest>>testStubInASetForALocalStub` |
-| rejects a promise arriving as a Map key from a peer | `CwContainerTest>>testPromiseThatArrivesAsAKeyOfAMap` |
+| accepts a stub as a Map key returned to the caller | `CwContainerTest>>testStubAsAKeyInAResult`<br>an object as a key in a result |
+| accepts a stub as a Map key passed to a local stub | `CwContainerTest>>testStubInASetForALocalStub`<br>sets and maps for something of the client |
+| rejects a promise arriving as a Map key from a peer | `CwContainerTest>>testPromiseThatArrivesAsAKeyOfAMap`<br>damaged messages |
 
 ## map() over RPC
 
 | Test of the reference | Here |
 | --- | --- |
 | supports map() on nulls | map over something else |
-| supports map() on arrays | map over an array<br>map with a captured object |
+| supports map() on arrays | map over an array<br>map with a captured object<br>a stub for something of the client |
 | supports nested map() | map inside of map |
 | releases a stub passed in a call made by the callback | `CwMapTest>>testStubPassedByTheBlockIsReleased` |
 
@@ -209,10 +209,10 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | --- | --- |
 | hides the stack by default | errors<br>`CwErrorSendingTest>>testNoStackByDefault` |
 | hides the stack by default with structured clone transports | **Left out.** Messages here are always text. The encoding levels are for transports of JavaScript that carry its values as they are. |
-| reveals the stack if the callback returns the error | `CwErrorSendingTest>>testStackIfTheBlockAnswersTheError` |
-| allows errors to be rewritten | `CwErrorSendingTest>>testErrorIsReplaced` |
-| sends own properties from the rewritten error, not the original | `CwErrorSendingTest>>testErrorIsReplaced` |
-| respects in-place mutation by onSendError to scrub heavy properties | `CwErrorSendingTest>>testBlockTakesAPropertyAway` |
+| reveals the stack if the callback returns the error | `CwErrorSendingTest>>testStackIfTheBlockAnswersTheError`<br>errors that the server changes |
+| allows errors to be rewritten | `CwErrorSendingTest>>testErrorIsReplaced`<br>errors that the server changes |
+| sends own properties from the rewritten error, not the original | `CwErrorSendingTest>>testErrorIsReplaced`<br>errors that the server changes |
+| respects in-place mutation by onSendError to scrub heavy properties | `CwErrorSendingTest>>testBlockTakesAPropertyAway`<br>errors that the server changes |
 
 ## onRpcBroken
 
@@ -220,8 +220,8 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | --- | --- |
 | signals when the connection is lost | the connection breaks<br>`CwBrokenTest>>testOrderWhenTheConnectionIsLost` |
 | does not call back for capabilities disposed before the connection is lost | `CwBrokenTest>>testNothingAfterTheRelease` |
-| calls back for a capability disposed by an earlier callback | `CwBrokenTest>>testReleaseByAnEarlierBlock` |
-| callbacks are retained by dups | `CwBrokenTest>>testDupKeepsTheBlock` |
+| calls back for a capability disposed by an earlier callback | `CwBrokenTest>>testReleaseByAnEarlierBlock`<br>who hears that the connection breaks |
+| callbacks are retained by dups | `CwBrokenTest>>testDupKeepsTheBlock`<br>who hears that the connection breaks |
 | calls back for a parameter stub only if a dup outlives the call | `CwBrokenTest>>testArgumentThatOutlivesTheCall` |
 | calls back for callbacks registered while the session is aborting | `CwBrokenTest>>testBlockGivenAfterTheEnd` |
 | calls back for a capability disposed while the session is aborting | `CwBrokenTest>>testReleaseByAnEarlierBlock` |
@@ -230,12 +230,12 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 
 | Test of the reference | Here |
 | --- | --- |
-| disposes copied call arguments when the backing promise rejects | `CwLocalStubTest>>testArgumentsOfACallThatFails` |
+| disposes copied call arguments when the backing promise rejects | `CwLocalStubTest>>testArgumentsOfACallThatFails`<br>a promise of the client that fails |
 | disposes copied stream arguments when the backing promise rejects | `CwLocalStubTest>>testArgumentsOfACallThatFails` |
-| delivers a call initiated before disposal | `CwLocalStubTest>>testCallBeforeTheRelease` |
+| delivers a call initiated before disposal | `CwLocalStubTest>>testCallBeforeTheRelease`<br>a promise of the client that is released early |
 | disposes copied call arguments when the destination hook is broken | `CwLocalStubTest>>testArgumentsOfACallThatFails` |
 | disposes copied stream arguments when the destination hook is broken | `CwWritableStreamTest>>testReleasedStreamReleasesItsArguments` |
-| disposes copied call arguments when the local call path fails | `CwLocalStubTest>>testArgumentsOfACallThatFails` |
+| disposes copied call arguments when the local call path fails | `CwLocalStubTest>>testArgumentsOfACallThatFails`<br>arguments of a call that fails here |
 | disposes map captures when the destination hook is broken | `CwLocalStubTest>>testCapturesOfAMapThatFails` |
 | leaves call args ownership with a resolved callee whose call() throws synchronously | **Left out.** It tests how the classes of the JavaScript library share their work, with a class made for the test. Nothing of it can be seen from outside. |
 | leaves stream args ownership with a resolved callee whose call() throws synchronously | **Left out.** It tests how the classes of the JavaScript library share their work, with a class made for the test. Nothing of it can be seen from outside. |
@@ -245,7 +245,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 
 | Test of the reference | Here |
 | --- | --- |
-| call() disposes owned args when argument serialization fails | `CwLocalStubTest>>testArgumentsThatCannotBeSent` |
+| call() disposes owned args when argument serialization fails | `CwLocalStubTest>>testArgumentsThatCannotBeSent`<br>what cannot be sent |
 | stream() disposes owned args when argument serialization fails | `CwWritableStreamTest>>testChunkThatCannotBeSent` |
 | stream() disposes owned args once the call is sent | `CwWritableStreamTest>>testStubInChunk` |
 
@@ -254,10 +254,10 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | Test of the reference | Here |
 | --- | --- |
 | releases a forwarded stub once the callee releases it | a stub of another server that this one keeps |
-| forwards a pipelined argument | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle` |
-| forwards a promise exported by the caller | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle` |
-| doesn't reject a forwarded promise that the near session released while pending | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle` |
-| doesn't reject a forwarded promise that came from another session | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle` |
+| forwards a pipelined argument | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle`<br>promises through a program in the middle |
+| forwards a promise exported by the caller | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle`<br>promises through a program in the middle |
+| doesn't reject a forwarded promise that the near session released while pending | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle`<br>promises through a program in the middle |
+| doesn't reject a forwarded promise that came from another session | `CwPassingTest>>testPromisesThroughAProgramInTheMiddle`<br>promises through a program in the middle |
 
 ## constructing RpcPromise from a promise
 
@@ -265,15 +265,15 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | --- | --- |
 | pipelines through a pending promise without pulling the resolution | `CwLocalStubTest>>testOnlyTheLastResultIsFetched` |
 | queues calls made before resolution and delivers them in order | a promise that the client makes<br>`CwLocalStubTest>>testCallsWaitForTheResult` |
-| accepts a promise for a target, a remote stub, or a plain value | `CwLocalStubTest>>testResultsOfEveryKind` |
-| awaiting the RpcPromise yields the resolution | `CwLocalStubTest>>testResultsOfEveryKind` |
-| reports rejection to queued calls, await, and onRpcBroken | `CwLocalStubTest>>testRejection` |
+| accepts a promise for a target, a remote stub, or a plain value | `CwLocalStubTest>>testResultsOfEveryKind`<br>a promise of the client for every kind of value |
+| awaiting the RpcPromise yields the resolution | `CwLocalStubTest>>testResultsOfEveryKind`<br>a promise of the client for every kind of value |
+| reports rejection to queued calls, await, and onRpcBroken | `CwLocalStubTest>>testRejection`<br>a promise of the client that fails |
 | does not report an unhandled rejection for an unused promise | `CwLocalStubTest>>testRejection` |
 | does not report an unhandled rejection for a disposed, unawaited queued call | `CwLocalStubTest>>testRejection` |
 | does not report an unhandled rejection for a disposed, unawaited map() result | `CwLocalStubTest>>testRejection` |
-| releases a stub passed in a call made through the promise | `CwLocalStubTest>>testStubAsAnArgumentThroughAPromise` |
-| disposes the eventual target when disposed before resolution | `CwLocalStubTest>>testReleaseBeforeTheResult` |
-| delivers a call initiated before disposal | `CwLocalStubTest>>testCallBeforeTheRelease` |
+| releases a stub passed in a call made through the promise | `CwLocalStubTest>>testStubAsAnArgumentThroughAPromise`<br>a promise of the client for every kind of value |
+| disposes the eventual target when disposed before resolution | `CwLocalStubTest>>testReleaseBeforeTheResult`<br>a promise of the client that is released early |
+| delivers a call initiated before disposal | `CwLocalStubTest>>testCallBeforeTheRelease`<br>a promise of the client that is released early |
 | keeps an adopted RpcPromise lazy | `CwLocalStubTest>>testOnlyTheLastResultIsFetched` |
 | transmits nothing when constructed from a remote property promise | `CwLocalStubTest>>testPropertyIsReadWhenItIsNeeded` |
 | does not invoke a local getter when constructed from a property promise | **Left out.** In Pharo nobody makes a promise out of another promise: a `CwPromise` is used as it is. |
@@ -288,7 +288,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | Test of the reference | Here |
 | --- | --- |
 | can perform a batch HTTP request | calls<br>an object of the server<br>`CwBatchTest>>testDependentCallsTakeOneRequest` |
-| rejects non-POST requests with 405 | `CwServerDelegateTest>>testOnlyPost` |
+| rejects non-POST requests with 405 | `CwServerDelegateTest>>testOnlyPost`<br>only POST |
 
 ## WebSockets
 
@@ -312,7 +312,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | can send a WritableStream and receive writes | the server writes |
 | supports complex chunk types | the server writes<br>`CwWritableStreamTest>>testWriteOtherValues` |
 | propagates write errors back | a chunk that cannot be written |
-| aborts stream on disconnect without close | `CwWritableStreamTest>>testDisconnect` |
+| aborts stream on disconnect without close | `CwWritableStreamTest>>testDisconnect`<br>the server writes, and the connection breaks |
 | handles abort() from receiver | the server stops writing |
 | can send WritableStream in nested object | the server writes |
 | handles multiple concurrent writes efficiently | `CwWritableStreamTest>>testSlowBlock` |
@@ -320,7 +320,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | applies backpressure when custom transport omits stream message size (jsonCompatible) | **Left out.** Messages here are always text. The encoding levels are for transports of JavaScript that carry its values as they are. |
 | applies backpressure when custom transport omits stream message size (structuredClonable) | **Left out.** Messages here are always text. The encoding levels are for transports of JavaScript that carry its values as they are. |
 | uses the size reported by a custom transport's send() for flow control | **Left out.** Messages here are always text. The encoding levels are for transports of JavaScript that carry its values as they are. |
-| uses stream messages instead of push+pull+release | `CwWritableStreamTest>>testMessages` |
+| uses stream messages instead of push+pull+release | `CwWritableStreamTest>>testMessages`<br>messages of a stream |
 | unblocks a backpressure-blocked write when an in-flight write errors | `CwWritableStreamTest>>testErrorFreesTheWriter` |
 
 ## WritableStream stub argument disposal
@@ -386,7 +386,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | can send a large Blob over RPC | blobs |
 | can pass a Blob through a local (loopback) stub | `CwBlobTest>>testLocalStub` |
 | disposing a result containing a Blob does not throw | a blob that nobody waits for<br>`CwBlobTest>>testReleaseUnread` |
-| is encoded as a readable pipe on the wire | `CwBlobTest>>testMessages` |
+| is encoded as a readable pipe on the wire | `CwBlobTest>>testMessages`<br>messages of a stream |
 
 ## deserialization and transport correctness
 
@@ -394,7 +394,7 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 | --- | --- |
 | does not let serialized error properties override Object.prototype members | `CwValueTest>>testErrorWithNamesOfJavaScript` |
 | does not let an error type name resolve to an Object.prototype member (type confusion) | `CwValueTest>>testErrorWithNamesOfJavaScript` |
-| delivers the unwrapped abort reason to onRpcBroken (not the payload wrapper) | `CwBrokenTest>>testReasonOfAnAbort` |
+| delivers the unwrapped abort reason to onRpcBroken (not the payload wrapper) | `CwBrokenTest>>testReasonOfAnAbort`<br>the server ends the session |
 | truncates an over-long WebSocket close reason on a code-point boundary | `CwWebSocketTest>>testReasonIsCutBetweenCharacters` |
 
 ## settled import references
@@ -409,29 +409,29 @@ These are all the tests of [index.test.ts](https://github.com/cloudflare/capnweb
 
 | Test of the reference | Here |
 | --- | --- |
-| accepts a decimal bigint at the default digit limit | `CwValueTest>>testBigIntLimit` |
-| rejects a bigint over the default digit limit | `CwAttackTest>>testAttacks` |
-| round-trips bigints through the decimal wire format | `CwAttackTest>>testDefaultLimits`<br>`CwValueTest>>testLargeIntegers` |
-| accepts decimal bigint strings | `CwValueTest>>testLargeIntegers`<br>`CwValueTest>>testSmallBigIntKeepsItsKind` |
-| honors a per-session override of maxBigIntDigits | `CwAttackTest>>testLimitsOfOneSession` |
+| accepts a decimal bigint at the default digit limit | `CwValueTest>>testBigIntLimit`<br>limits of every session |
+| rejects a bigint over the default digit limit | `CwAttackTest>>testAttacks`<br>limits of every session |
+| round-trips bigints through the decimal wire format | `CwAttackTest>>testDefaultLimits`<br>`CwValueTest>>testLargeIntegers`<br>values<br>limits of one session |
+| accepts decimal bigint strings | `CwValueTest>>testLargeIntegers`<br>`CwValueTest>>testSmallBigIntKeepsItsKind`<br>limits of one session |
+| honors a per-session override of maxBigIntDigits | `CwAttackTest>>testLimitsOfOneSession`<br>limits of one session |
 
 ## message depth limits (limits.test.ts)
 
 | Test of the reference | Here |
 | --- | --- |
-| accepts nesting just under the default depth limit | `CwValueTest>>testDepthLimit` |
-| rejects nesting over the default depth limit | `CwValueTest>>testDepthLimit`<br>`CwAttackTest>>testAttacks` |
-| honors a per-session override of maxDepth | `CwAttackTest>>testLimitsOfOneSession` |
-| does not reset depth across nested call arguments | `CwAttackTest>>testLimitsOfOneSession`<br>`CwAttackTest>>testAttacks` |
-| accepts nested call arguments within the default depth limit | `CwAttackTest>>testNestingThatIsAllowed` |
+| accepts nesting just under the default depth limit | `CwValueTest>>testDepthLimit`<br>limits of every session |
+| rejects nesting over the default depth limit | `CwValueTest>>testDepthLimit`<br>`CwAttackTest>>testAttacks`<br>limits of every session |
+| honors a per-session override of maxDepth | `CwAttackTest>>testLimitsOfOneSession`<br>limits of one session |
+| does not reset depth across nested call arguments | `CwAttackTest>>testLimitsOfOneSession`<br>`CwAttackTest>>testAttacks`<br>limits of one session |
+| accepts nested call arguments within the default depth limit | `CwAttackTest>>testNestingThatIsAllowed`<br>limits of every session |
 | accepts near-limit call arguments that the default sender can serialize | `CwAttackTest>>testNestingThatIsAllowed` |
 
 ## message size limits (limits.test.ts)
 
 | Test of the reference | Here |
 | --- | --- |
-| aborts the session on a message over the size limit | `CwAttackTest>>testMessageThatIsTooLong` |
-| does not abort on a message under the size limit | `CwAttackTest>>testMessageThatIsTooLong` |
+| aborts the session on a message over the size limit | `CwAttackTest>>testMessageThatIsTooLong`<br>limits of one session |
+| does not abort on a message under the size limit | `CwAttackTest>>testMessageThatIsTooLong`<br>limits of one session |
 
 ## limits backwards compatibility (limits.test.ts)
 

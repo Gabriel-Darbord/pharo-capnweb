@@ -34,6 +34,13 @@ function expectedFrom(outcome, { keptByNode }) {
 
 const keepsNothing = ({ tables }) => Object.values(tables ?? {}).flat(2).every(each => each === 1);
 
+// Two mistakes of the reference with values that cannot be sent: it throws a second time while it
+// cleans up, where nobody can catch it.
+const knownMistakes = ["Maximum call stack size exceeded", "Not all rpcTargets were accounted for in disposeImpl()?"];
+process.on("unhandledRejection", error => {
+  if (!knownMistakes.includes(error?.message)) throw error;
+});
+
 const node = await startServer();
 const recorded = [];
 let count = 0;

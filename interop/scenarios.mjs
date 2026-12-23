@@ -4,21 +4,31 @@
 // A step is an array: its name, then its arguments. A path such as `user.friends.0` starts with a
 // variable. `api` is the main object of the server.
 //
-//     connect name            open a second session, and keep its main object in the variable
+//     connect name path       open a second session, and keep its main object in the variable. The path is
+//                             `/api`, or `/strict` for a server with low limits and an `onSendError`
 //     call name path ...      call the method at the path, and keep the promise
 //     set name form           keep what the form stands for, such as a property that is not read yet
 //     value name path         wait for the result, and keep it
 //     wait name ...           ask for all these results at once, and write down each one, or its error
+//     fails name ...         the same as `wait`, for errors whose text is not the same: write down the class
 //     read path               write down all chunks of a stream, and the error at its end
 //     end path                read all chunks of a stream, and write down only the last
 //     next name path          keep the next chunk of a stream
 //     heard log size          wait until so many things were written to the log, and write it down
 //     release name ...        give the result back
 //     dup name path           keep another reference
-//     onBroken path log       write to the log when the object is lost
+//     onBroken path log name  write to the log when the object is lost, and release the variable, if any
 //     defer name form ms      a promise made by the client, which gets its value later
 //     pause ms                do nothing
 //     drop                    cut all connections
+//     status method           send an HTTP request without a body, and write down the status of the answer
+//
+// Some steps play a client by hand, to see and to send what no library would:
+//
+//     openRaw name path       open a WebSocket, and keep it apart from the variables
+//     send name message ...   send messages: a string goes out as it is, anything else as JSON
+//     receive name count      write down the next messages
+//     refused name            write down the next message only as its kind, and the class of its error
 //
 // An argument is plain JSON, or an object whose first key starts with a dollar sign. The methods of
 // `Player` in `client.mjs` with such a name say what it stands for.
@@ -32,6 +42,12 @@ const both = ["batch", "websocket"];
 const socket = ["websocket"];
 const wire = expression => ({ $wire: expression });
 const ref = path => ({ $: path });
+
+const push = (name, ...forms) => ["push", ["pipeline", 0, [name], forms]];
+const nested = (count, inner, around) => ({ $nested: [count, inner, around] });
+
+// What a raw client sends to a session of its own, and the kind of answer.
+const refused = messages => messages.flatMap((message, index) => [["openRaw", `r${index}`], ["send", `r${index}`, message], ["refused", `r${index}`]]);
 
 export const scenarios = [
   {
@@ -475,5 +491,177 @@ export const scenarios = [
     name: "a stream is delivered only once",
     over: socket,
     steps: [["call", "a", "api.streamInObject"], ["value", "v", "a"], ["set", "again", ref("a.stream")], ["wait", "again"], ["read", "v.stream"], ["release", "a"]],
+  },
+  {
+    name: "errors with values",
+    over: both,
+    steps: [
+      ["call", "a", "api.throwWithValues"], ["call", "b", "api.throwMany"], ["call", "c", "api.throwWithOddities"], ["call", "d", "api.throwOnlyOddities"], ["call", "e", "api.oddErrorInObject"],
+      ["wait", "a", "b", "c", "d", "e"], ["release", "a", "b", "c", "d", "e"],
+    ],
+  },
+  {
+    name: "errors that the server changes",
+    over: socket,
+    steps: [
+      ["connect", "strict", "/strict"], ["call", "a", "strict.fail", "to replace"], ["call", "b", "strict.fail", "with a secret"], ["wait", "a", "b"], ["release", "a", "b"],
+      ["openRaw", "raw", "/strict"], ["send", "raw", push("fail", "as it is"), ["pull", 1]], ["receive", "raw", 1], ["send", "raw", push("fail", "with a secret"), ["pull", 2]], ["receive", "raw", 1],
+    ],
+  },
+  {
+    name: "what cannot be sent",
+    over: socket,
+    steps: [
+      ["call", "a", "api.unsendable"], ["call", "b", "api.cycle"], ["fails", "a", "b"], ["call", "c", "api.echo", { $unsendable: true }], ["call", "d", "api.echo", { $cycle: true }], ["fails", "c", "d"],
+      ["call", "e", "api.count", { $counter: 1, log: "given back" }, { $unsendable: true }], ["fails", "e"], ["heard", "given back", 1], ["release", "a", "b", "c", "d", "e"],
+    ],
+  },
+  {
+    name: "a stub for something of the client",
+    over: socket,
+    steps: [
+      ["set", "counter", { $stub: { $counter: 1, log: "x" } }], ["call", "a", "counter.increment", 2], ["set", "value", ref("counter.value")], ["set", "function", { $stub: { $increment: true } }], ["call", "b", "function", 3],
+      ["set", "object", { $stub: { value: 42, list: [1, 2], counter: { $counter: 10, log: "x" }, function: { $increment: true }, stub: ref("api") } }],
+      ["set", "c", ref("object.value")], ["set", "d", ref("object.list.1")], ["call", "e", "object.counter.increment", 1], ["call", "f", "object.function", 5], ["call", "g", "object.stub.square", 3], ["set", "h", ref("object.nothing")],
+      ["set", "i", ref("object.nothing.more")], ["set", "j", { $mapped: ["object.list", "each", { it: ref("each") }] }], ["wait", "a", "value", "b", "c", "d", "e", "f", "g", "h", "i", "j"],
+      ["release", "a", "b", "e", "f", "g", "j", "counter", "function"], ["heard", "x", 1],
+    ],
+  },
+  {
+    name: "a stub for something of the client is released",
+    over: socket,
+    steps: [
+      ["set", "counter", { $stub: { $counter: 1, log: "x" } }], ["dup", "one", "counter"], ["dup", "two", "counter"], ["release", "counter", "one", "one"], ["pause", 10], ["heard", "x", 0], ["call", "a", "two.increment", 1], ["wait", "a"],
+      ["release", "a", "two"], ["heard", "x", 1], ["set", "object", { $stub: { counter: { $counter: 1, log: "y" }, value: 42 } }], ["release", "object"], ["heard", "y", 1],
+    ],
+  },
+  {
+    name: "sets and maps for something of the client",
+    over: socket,
+    steps: [
+      ["set", "first", { $stub: { $increment: true } }], ["call", "nine", "api.square", 3], ["call", "a", "first", { $set: [ref("nine")] }], ["call", "b", "first", { $map: [[ref("nine"), 1]] }], ["fails", "a", "b"],
+      ["set", "same", { $stub: { $same: true } }], ["call", "c", "same", { $map: [["key", ref("nine")]] }], ["wait", "c"], ["set", "counter", { $stub: { $counter: 1, log: "x" } }],
+      ["call", "d", "same", { $set: [ref("counter")] }], ["wait", "d"], ["call", "e", "same", { $map: [[ref("counter"), 1]] }], ["wait", "e"], ["release", "a", "b", "c", "d", "e", "nine", "counter", "first", "same"], ["heard", "x", 1],
+    ],
+  },
+  {
+    name: "an object as a key in a result",
+    over: socket,
+    steps: [["call", "a", "api.countersAsKeys"], ["wait", "a"], ["release", "a"], ["call", "b", "api.blobAsKey"], ["wait", "b"], ["release", "b"], ["call", "after", "api.released"], ["wait", "after"], ["release", "after"]],
+  },
+  {
+    name: "a promise of the client that fails",
+    over: socket,
+    steps: [
+      ["defer", "later", { $reject: "nope" }, 20], ["onBroken", "later", "broken"], ["call", "a", "later.increment", { $counter: 1, log: "x" }], ["call", "unused", "later.increment"], ["release", "unused"],
+      ["set", "mapped", { $mapped: ["later", "each", { it: ref("each") }] }], ["release", "mapped"], ["call", "counter", "api.makeCounter", 1], ["set", "captured", { $mapped: ["later", "each", { $call: ["counter.increment", 1] }] }],
+      ["wait", "a", "later", "captured"], ["heard", "broken", 1], ["heard", "x", 1], ["release", "a", "later", "captured", "counter"], ["call", "after", "api.released"], ["wait", "after"], ["release", "after"],
+    ],
+  },
+  {
+    name: "arguments of a call that fails here",
+    over: socket,
+    steps: [
+      ["set", "fails", { $stub: { $throw: "no luck" } }], ["call", "a", "fails", { $counter: 1, log: "x" }], ["wait", "a"], ["set", "object", { $stub: { value: 5 } }], ["set", "given", { $stub: { $counter: 1, log: "y" } }],
+      ["call", "b", "object.nothing", ref("given")], ["wait", "b"], ["heard", "x", 1], ["release", "a", "b", "given", "fails", "object"], ["heard", "y", 1],
+    ],
+  },
+  {
+    name: "a promise of the client for every kind of value",
+    over: socket,
+    steps: [
+      ["defer", "counter", { $counter: 1, log: "x" }, 5], ["call", "a", "counter.increment", 2], ["defer", "stub", { $dup: "api" }, 5], ["call", "b", "stub.square", 3], ["defer", "plain", { list: [123] }, 5], ["set", "c", ref("plain.list.0")],
+      ["wait", "a", "b", "c", "plain"], ["value", "v", "stub"], ["call", "d", "v.square", 4], ["call", "e", "stub.incrementCounter", { $counter: 1, log: "x" }, 2], ["wait", "d", "e"], ["release", "a", "b", "d", "e", "stub", "plain", "counter"], ["heard", "x", 2],
+    ],
+  },
+  {
+    name: "a promise of the client that is released early",
+    over: socket,
+    steps: [
+      ["defer", "unused", { $counter: 1, log: "x" }, 10], ["release", "unused"], ["heard", "x", 1], ["defer", "later", { $counter: 1, log: "y" }, 10], ["call", "a", "later.increment", 2], ["release", "later"], ["wait", "a"], ["release", "a"], ["heard", "y", 1],
+    ],
+  },
+  {
+    name: "promises through a program in the middle",
+    over: socket,
+    steps: [
+      ["connect", "other"], ["call", "middle", "api.giveBack", ref("other")], ["call", "nine", "api.square", 3], ["call", "a", "middle.it.square", ref("nine")], ["wait", "a"],
+      ["defer", "later", { $counter: 4, log: "x" }, 30], ["call", "b", "middle.it.incrementCounter", ref("later"), 2], ["wait", "b"], ["release", "later"], ["heard", "x", 1],
+      ["call", "slow", "api.later", 4, 40], ["call", "c", "middle.it.square", ref("slow")], ["release", "slow"], ["wait", "c"], ["call", "counter", "other.makeCounter", 4], ["call", "d", "middle.it.incrementCounter", ref("counter"), 2], ["wait", "d"],
+      ["release", "a", "b", "c", "d", "nine", "counter", "middle"],
+    ],
+  },
+  {
+    name: "who hears that the connection breaks",
+    over: socket,
+    ends: true,
+    steps: [
+      ["call", "one", "api.makeCounter", 1], ["wait", "one"], ["onBroken", "one", "dup"], ["dup", "two", "one"], ["release", "one"],
+      ["call", "last", "api.makeCounter", 1], ["wait", "last"], ["onBroken", "api", "main", "last"], ["onBroken", "last", "last"], ["drop"], ["heard", "main", 1], ["heard", "last", 1], ["heard", "dup", 1], ["onBroken", "two", "after"], ["heard", "after", 1],
+    ],
+  },
+  {
+    name: "the server writes, and the connection breaks",
+    over: socket,
+    ends: true,
+    steps: [["call", "a", "api.writeAndWait", { $writable: "a" }], ["heard", "a", 1], ["drop"], ["heard", "a", 2], ["wait", "a"]],
+  },
+  {
+    name: "the server ends the session",
+    over: socket,
+    ends: true,
+    steps: [["connect", "strict", "/strict"], ["onBroken", "strict", "broken"], ["call", "a", "strict.echo", wire(["bigint", "12345"])], ["wait", "a"], ["heard", "broken", 1], ["call", "b", "api.square", 2], ["wait", "b"]],
+  },
+  {
+    name: "messages of a call",
+    over: socket,
+    steps: [
+      ["openRaw", "raw"], ["send", "raw", push("square", 3), ["pull", 1]], ["receive", "raw", 1], ["send", "raw", push("throwError"), ["pull", 2]], ["receive", "raw", 1], ["send", "raw", push("throwWithProperties"), ["pull", 3]], ["receive", "raw", 1],
+      ["send", "raw", push("typedNumbers"), ["pull", 4]], ["receive", "raw", 1], ["send", "raw", push("echo", ["bytes", "SGVsbG89"]), ["pull", 5]], ["receive", "raw", 1], ["send", "raw", push("echo", ["bytes", "AQIDBAU="]), ["pull", 6]], ["receive", "raw", 1],
+      ["send", "raw", push("echo", [[["error", "TypeError", "three"], ["error", "TypeError", "four", "a stack"], ["error", "Error", "odd", null, { name: "x", message: "y", code: 2 }]]]), ["pull", 7]], ["receive", "raw", 1],
+      ["send", "raw", push("makeCounter", 1), ["pull", 8]], ["receive", "raw", 1], ["send", "raw", ["release", 8, 1], ["release", -1, 1], push("released"), ["pull", 9]], ["receive", "raw", 1],
+      ["send", "raw", ["push", ["bigint", "0"]], ["pull", 10]], ["receive", "raw", 1],
+    ],
+  },
+  {
+    name: "messages of a stream",
+    over: socket,
+    steps: [
+      ["openRaw", "raw"], ["send", "raw", push("writeTo", ["writable", -1], [["x"]]), ["pull", 1]], ["receive", "raw", 1], ["send", "raw", ["resolve", 1, null]], ["receive", "raw", 1], ["send", "raw", ["resolve", 2, null]], ["receive", "raw", 2],
+      ["openRaw", "blob"], ["send", "blob", push("blob", "hello", "text/plain"), ["pull", 1]], ["receive", "blob", 2],
+    ],
+  },
+  {
+    name: "damaged messages",
+    over: socket,
+    steps: refused([
+      '{"unclosed": ', '["push",["unknown_type","param"]]', '["push",["date"]]', '["push",["error"]]', '["push",["map",[[1]]]]', '["push",["map",[1]]]', '["push",["bytes","AA","Int16Array"]]', '["push",["bytes","AAAA","Float32Array"]]',
+      '["push",["bytes","SGVsbG8","invalidUint8Array"]]', '["push",["bytes","SGVsbG8",123]]', '["push",["blob"]]', '["push",["blob","text/plain"]]', '["push",["blob",123,["readable",0]]]', '["push",["blob","text/plain",["readable",0],"extra"]]',
+      '["push",["error","Error","msg",null,"text"]]', '["push",["error","Error","msg",null,[1,2]]]', '["push",["error","Error","msg",null,null]]', push("echo", ["set", [["pipeline", 0, ["settings"]]]]), push("echo", ["map", [[["pipeline", 0, ["settings"]], 1]]]),
+    ]),
+  },
+  {
+    name: "limits of every session",
+    over: socket,
+    steps: [
+      ["openRaw", "fine"], ["send", "fine", push("count", ["bigint", { $repeat: ["9", 16384] }]), ["pull", 1]], ["receive", "fine", 1], ["send", "fine", push("count", nested(250, 1, [["$"]])), ["pull", 2]], ["receive", "fine", 1],
+      ["send", "fine", ["push", nested(64, 1, ["pipeline", 0, ["count"], ["$"]])], ["pull", 3]], ["receive", "fine", 1],
+      ["openRaw", "digits"], ["send", "digits", ["push", ["bigint", { $repeat: ["9", 16385] }]]], ["receive", "digits", 1], ["openRaw", "deep"], ["send", "deep", ["push", nested(261, 1, [["$"]])]], ["receive", "deep", 1],
+    ],
+  },
+  {
+    name: "limits of one session",
+    over: socket,
+    steps: [
+      ["openRaw", "fine", "/strict"], ["send", "fine", push("echo", ["bigint", "1234"]), ["pull", 1]], ["receive", "fine", 1], ["send", "fine", push("echo", ["bigint", "-123"]), ["pull", 2]], ["receive", "fine", 1],
+      ["openRaw", "digits", "/strict"], ["send", "digits", ["push", ["bigint", "12345"]]], ["receive", "digits", 1], ["openRaw", "minus", "/strict"], ["send", "minus", ["push", ["bigint", "-1234"]]], ["receive", "minus", 1],
+      ["openRaw", "deep", "/strict"], ["send", "deep", ["push", nested(10, 1, [["$"]])]], ["receive", "deep", 1], ["openRaw", "calls", "/strict"], ["send", "calls", ["push", nested(8, 1, ["pipeline", 0, ["count"], ["$"]])]], ["receive", "calls", 1],
+      ["openRaw", "long", "/strict"], ["send", "long", ["push", { $repeat: ["a", 300] }]], ["receive", "long", 1],
+    ],
+  },
+  {
+    name: "only POST",
+    over: socket,
+    steps: [["status", "GET"], ["status", "PUT"], ["status", "DELETE"]],
   },
 ];

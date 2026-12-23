@@ -53,6 +53,30 @@ class PlainNames extends WebSocketTransport {
 
 const keyOf = name => (/^\d+$/.test(name) ? Number(name) : name in RpcPromise.prototype ? HIDDEN + name : name);
 
+// A value that no message can carry, and that is no RpcTarget either.
+class Unsendable {
+  secret = 1;
+}
+
+// A connection for messages that the scenario writes itself.
+class RawConnection {
+  received = [];
+
+  constructor(url) {
+    this.socket = new WebSocket(url);
+    this.socket.addEventListener("message", ({ data }) => this.received.push(JSON.parse(data)));
+    this.opened = new Promise((resolve, reject) => {
+      this.socket.addEventListener("open", resolve);
+      this.socket.addEventListener("error", reject);
+    });
+  }
+
+  async next(count) {
+    await until(() => this.received.length >= count);
+    return this.received.splice(0, count);
+  }
+}
+
 class Player {
   constructor(address, over) {
     this.address = address;
@@ -62,14 +86,15 @@ class Player {
     this.logs = new Map();
     this.records = [];
     this.sessions = [];
+    this.raw = new Map();
   }
 
-  open(name) {
+  open(name, path = "/api") {
     if (this.over === "batch") {
       this.variables.set(name, newHttpBatchRpcSession(`http://${this.address}/api`));
       return;
     }
-    const session = new RpcSession(new PlainNames(new WebSocket(`ws://${this.address}/api`)));
+    const session = new RpcSession(new PlainNames(new WebSocket(`ws://${this.address}${path}`)));
     this.sessions.push(session);
     this.variables.set(name, session.getRemoteMain());
   }
@@ -105,7 +130,28 @@ class Player {
   $bigBlob(size) { return new Blob([new Uint8Array(size).map((_, index) => index)], { type: "application/octet-stream" }); }
   $call([path, ...forms]) { return this.at(path)(...forms.map(each => this.build(each))); }
   $counter(count, { log }) { return new Counter(count, () => this.log(log ?? "counter").push("released")); }
+  $unsendable() { return new Unsendable(); }
+  $stub(form) { return new RpcStub(this.build(form)); }
+  $reject(message) { throw new Error(message); }
+  $repeat([text, count]) { return text.repeat(count); }
+
+  $cycle() {
+    const cycle = {};
+    cycle.self = cycle;
+    return cycle;
+  }
+
+  // The message of a form that is so many times inside of another one, whose `$` it takes.
+  $nested([count, inner, around]) {
+    let value = inner;
+    for (let each = 0; each < count; each++) value = around.map(function fill(part) {
+      return part === "$" ? value : part instanceof Array ? part.map(fill) : part;
+    });
+    return value;
+  }
+
   $increment() { return number => number + 1; }
+  $same() { return value => describe(value); }
   $throw(message) { return () => { throw new TypeError(message); }; }
   $forward(path) { return value => this.at(path)(value); }
 
@@ -163,7 +209,7 @@ class Player {
 
   // The steps
 
-  connect(name) { this.open(name); }
+  connect(name, path) { this.open(name, path); }
   set(name, form) { this.variables.set(name, this.build(form)); }
 
   call(name, path, ...forms) {
@@ -181,7 +227,43 @@ class Player {
 
   pause(milliseconds) { return sleep(milliseconds); }
   dup(name, path) { this.variables.set(name, this.at(path).dup()); }
-  onBroken(path, name) { this.at(path).onRpcBroken(error => this.log(name).push(error.message)); }
+
+  onBroken(path, name, other) {
+    this.at(path).onRpcBroken(error => {
+      this.log(name).push(error.message);
+      if (other) this.at(other)[Symbol.dispose]();
+    });
+  }
+
+  async status(method) {
+    this.records.push((await fetch(`http://${this.address}/api`, { method })).status);
+  }
+
+  async openRaw(name, path = "/api") {
+    this.raw.set(name, new RawConnection(`ws://${this.address}${path}`));
+    await this.raw.get(name).opened;
+  }
+
+  send(name, ...messages) {
+    for (const each of messages) {
+      const message = this.build(each);
+      this.raw.get(name).socket.send(typeof message === "string" ? message : JSON.stringify(message));
+    }
+  }
+
+  async receive(name, count) { this.records.push(await this.raw.get(name).next(count)); }
+
+  async refused(name) {
+    const [[kind, reason]] = await this.raw.get(name).next(1);
+    this.records.push([kind, reason[1]]);
+  }
+
+  async fails(...names) {
+    for (const name of names) {
+      const { value, error } = await this.outcomeOf(this.at(name));
+      this.records.push(error ? ["fails", error.name] : ["succeeds", await describe(value)]);
+    }
+  }
 
   async wait(...names) {
     // Ask for all of them before anything else happens: a batch goes out only once.
@@ -248,6 +330,7 @@ class Player {
       // Without a promise there is no turn of the event loop, in which a batch would go out.
       if (done) await done;
     }
+    for (const { socket } of this.raw.values()) socket.close();
     const tables = async () => ({
       client: this.sessions.map(each => each.getStats()).map(each => [each.imports, each.exports]),
       server: (await this.stats()).sessions,

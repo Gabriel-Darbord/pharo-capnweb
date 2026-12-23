@@ -50,6 +50,13 @@ CwScenarioTarget >> blob: aString type: anotherString [
 ]
 
 { #category : 'blobs' }
+CwScenarioTarget >> blobAsKey [
+
+	<capnwebCall: 'blobAsKey'>
+	^ CwMap withAll: { ((self blob: 'no' type: '') -> 1) }
+]
+
+{ #category : 'blobs' }
 CwScenarioTarget >> blobInObject [
 
 	<capnwebCall: 'blobInObject'>
@@ -151,6 +158,24 @@ CwScenarioTarget >> counter: anInteger after: milliseconds [
 			  self makeCounter: anInteger ]
 ]
 
+{ #category : 'objects' }
+CwScenarioTarget >> countersAsKeys [
+
+	<capnwebCall: 'countersAsKeys'>
+	^ CwMap withAll: { ((self makeCounter: 5) -> 1) }
+]
+
+{ #category : 'values' }
+CwScenarioTarget >> cycle [
+
+	<capnwebCall: 'cycle'>
+	| cycle |
+	cycle := OrderedDictionary new.
+	^ cycle
+		  at: 'self' put: cycle;
+		  yourself
+]
+
 { #category : 'values' }
 CwScenarioTarget >> echo: anObject [
 
@@ -168,6 +193,17 @@ CwScenarioTarget >> errorOf: aCwReadableStream [
 		  'no error' ]
 		  on: CwError
 		  do: [ :error | error messageText ]
+]
+
+{ #category : 'errors' }
+CwScenarioTarget >> fail: aString [
+
+	<capnwebCall: 'fail'>
+	(CwError message: aString)
+		propertyAt: 'code' put: 'E_ORIGINAL';
+		propertyAt: 'secret' put: 'swordfish';
+		stack: 'here';
+		signal
 ]
 
 { #category : 'objects' }
@@ -296,6 +332,24 @@ CwScenarioTarget >> numbers: anInteger [
 
 	<capnwebCall: 'numbers'>
 	^ (0 to: anInteger - 1) asArray
+]
+
+{ #category : 'errors' }
+CwScenarioTarget >> oddErrorInObject [
+
+	<capnwebCall: 'oddErrorInObject'>
+	^ { ('wrapped' -> ((CwError message: 'odd')
+		    propertyAt: 'mixed' put: self oddPair;
+		    propertyAt: 'code' put: 'E_ODD';
+		    yourself)) } asDictionary
+]
+
+{ #category : 'private' }
+CwScenarioTarget >> oddPair [
+
+	^ {
+		  (CwScenarioCounter from: 1).
+		  Object new }
 ]
 
 { #category : 'streams' }
@@ -474,11 +528,46 @@ CwScenarioTarget >> throwError [
 ]
 
 { #category : 'errors' }
+CwScenarioTarget >> throwMany [
+
+	<capnwebCall: 'throwMany'>
+	(CwError name: 'AggregateError' message: 'many')
+		propertyAt: 'errors' put: {
+				(CwError type: 'one').
+				(CwError range: 'two') };
+		signal
+]
+
+{ #category : 'errors' }
+CwScenarioTarget >> throwOnlyOddities [
+
+	<capnwebCall: 'throwOnlyOddities'>
+	(CwError message: 'odd')
+		propertyAt: 'bad' put: Object new;
+		propertyAt: 'cycle' put: self cycle;
+		signal
+]
+
+{ #category : 'errors' }
 CwScenarioTarget >> throwWithCause [
 
 	<capnwebCall: 'throwWithCause'>
 	(CwError message: 'outer')
 		propertyAt: 'cause' put: (CwError type: 'inner');
+		signal
+]
+
+{ #category : 'errors' }
+CwScenarioTarget >> throwWithOddities [
+	"What cannot go with an error is left out."
+
+	<capnwebCall: 'throwWithOddities'>
+	(CwError message: 'odd')
+		propertyAt: 'code' put: 'E_ODD';
+		propertyAt: 'counter' put: (CwScenarioCounter from: 1);
+		propertyAt: 'bad' put: Object new;
+		propertyAt: 'cycle' put: self cycle;
+		propertyAt: 'mixed' put: self oddPair;
 		signal
 ]
 
@@ -498,6 +587,21 @@ CwScenarioTarget >> throwWithProperties [
 		signal
 ]
 
+{ #category : 'errors' }
+CwScenarioTarget >> throwWithValues [
+
+	<capnwebCall: 'throwWithValues'>
+	(CwError message: 'heavy')
+		propertyAt: 'cause' put: 'a text';
+		propertyAt: 'bytes' put: #[ 1 2 3 ];
+		propertyAt: 'since' put: DateAndTime unixEpoch + 1234567 milliSeconds;
+		propertyAt: 'big' put: 123456789012345678901234567890;
+		propertyAt: 'headers' put: (CwHeaders new
+				 at: 'x-reason' add: 'test';
+				 yourself);
+		signal
+]
+
 { #category : 'callbacks' }
 CwScenarioTarget >> tryFunction: aCwStub [
 
@@ -510,6 +614,20 @@ CwScenarioTarget >> tryFunction: aCwStub [
 						  error name.
 						  'message'.
 						  error messageText } ]
+]
+
+{ #category : 'values' }
+CwScenarioTarget >> typedNumbers [
+
+	<capnwebCall: 'typedNumbers'>
+	^ CwTypedArray type: 'Uint16Array' withAll: #( 1 513 65535 )
+]
+
+{ #category : 'values' }
+CwScenarioTarget >> unsendable [
+
+	<capnwebCall: 'unsendable'>
+	^ { ('it' -> Object new) } asDictionary
 ]
 
 { #category : 'lists' }
@@ -530,6 +648,18 @@ CwScenarioTarget >> users [
 
 	<capnwebCall: 'users'>
 	^ (1 to: 3) collect: [ :each | self user: each ]
+]
+
+{ #category : 'streams' }
+CwScenarioTarget >> writeAndWait: aCwWritableStream [
+	"I write one chunk, and am not done in the time of a scenario."
+
+	<capnwebCall: 'writeAndWait'>
+	aCwWritableStream
+		nextPut: 'first';
+		flush.
+	500 milliSeconds wait.
+	^ nil
 ]
 
 { #category : 'streams' }

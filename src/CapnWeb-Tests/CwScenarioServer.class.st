@@ -20,7 +20,8 @@ Class {
 		'zinc',
 		'reference',
 		'requests',
-		'api'
+		'api',
+		'strict'
 	],
 	#category : 'CapnWeb-Tests-Interop',
 	#package : 'CapnWeb-Tests',
@@ -63,6 +64,7 @@ CwScenarioServer >> handle: aZnRequest [
 	| path |
 	path := aZnRequest url pathPrintString.
 	path = '/api' ifTrue: [ ^ self handleApi: aZnRequest ].
+	path = '/strict' ifTrue: [ ^ strict handleRequest: aZnRequest ].
 	path = '/stats' ifTrue: [ ^ self answer: self stats ].
 	path = '/drop' ifTrue: [ ^ self answer: self drop ].
 	path = '/run' ifTrue: [ ^ self answer: (self run: (CwJsonReader parse: aZnRequest contents)) ].
@@ -84,6 +86,9 @@ CwScenarioServer >> initialize [
 	super initialize.
 	requests := 0.
 	api := CwServerDelegate mainFrom: [ CwScenarioTarget new ].
+	strict := (CwServerDelegate mainFrom: [ CwScenarioTarget new ])
+		          options: self strictOptions;
+		          yourself.
 	reference := (CwServerDelegate main: CwTestTarget new)
 		             allowAnyOrigin;
 		             yourself
@@ -98,7 +103,7 @@ CwScenarioServer >> run: aDictionary [
 { #category : 'accessing' }
 CwScenarioServer >> sessions [
 
-	^ api sessions
+	^ api sessions asArray , strict sessions asArray
 ]
 
 { #category : 'running' }
@@ -132,4 +137,30 @@ CwScenarioServer >> stop [
 	self drop.
 	reference close.
 	zinc stop
+]
+
+{ #category : 'handling' }
+CwScenarioServer >> strictErrorFor: aCwError [
+
+	aCwError messageText = 'as it is' ifTrue: [ ^ aCwError ].
+	aCwError messageText = 'to replace' ifTrue: [
+			^ (CwError type: 'replaced')
+				  propertyAt: 'code' put: 'E_REPLACED';
+				  yourself ].
+	aCwError properties removeKey: 'secret' ifAbsent: [ ].
+	^ nil
+]
+
+{ #category : 'initialization' }
+CwScenarioServer >> strictOptions [
+	"`strict`, in `interop/server.mjs`, is the same in JavaScript."
+
+	^ CwOptions new
+		  limits: (CwLimits new
+				   maxBigIntDigits: 4;
+				   maxDepth: 8;
+				   maxMessageSize: 300;
+				   yourself);
+		  onSendError: [ :error | self strictErrorFor: error ];
+		  yourself
 ]
