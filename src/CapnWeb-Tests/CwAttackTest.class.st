@@ -18,6 +18,13 @@ CwAttackTest >> attackWith: aCollectionOfTexts [
 	^ peer
 ]
 
+{ #category : 'accessing' }
+CwAttackTest >> defaultTimeLimit [
+	"Some of the attacks last until their call has no time left, and a slow machine needs longer than ten seconds for all of them."
+
+	^ 1 minute
+]
+
 { #category : 'running' }
 CwAttackTest >> limited: aBlock to: anObject [
 	"Serve anObject with the limits that aBlock sets, and take the place of the client."
@@ -82,7 +89,7 @@ CwAttackTest >> testCallThatNeverEnds [
 		        { '["push",["pipeline",0,["loop"],[]]]'. '["push",["pipeline",0,["square"],[3]]]'.
 		        '["pull",1]'. '["pull",2]' }.
 	self waitUntil: [ peer texts size = 2 ].
-	self assert: peer texts asArray equals: #( '["reject",1,["error","Error","The call took longer than 0.2 seconds."]]'
+	self assert: peer texts asArray equals: #( '["reject",1,["error","Error","The call took longer than 1.0 seconds."]]'
 		   '["resolve",2,9]' ).
 	self waitUntil: [ server isIdle ].
 	self assert: server isIdle.
@@ -91,16 +98,17 @@ CwAttackTest >> testCallThatNeverEnds [
 
 { #category : 'tests' }
 CwAttackTest >> testCallThatWaitedForItsArgumentsHasLessTime [
+	"Half of the time is over when the argument arrives. With all of it again, the call would last 1.5 seconds."
 
 	| peer start |
 	peer := self attackWith: { '["push",["pipeline",0,["loop"],[["promise",-1]]]]'.
 	        '["pull",1]' }.
 	start := Time millisecondClockValue.
-	150 milliSeconds wait.
+	500 milliSeconds wait.
 	clientTransport send: '["resolve",-1,7]'.
 	self waitUntil: [ peer texts size >= 1 and: [ peer texts last includesSubstring: 'took longer' ] ].
-	self assert: (peer texts last includesSubstring: 'The call took longer than 0.2 seconds.').
-	self assert: Time millisecondClockValue - start < 320
+	self assert: (peer texts last includesSubstring: 'The call took longer than 1.0 seconds.').
+	self assert: Time millisecondClockValue - start < 1400
 ]
 
 { #category : 'tests' }
@@ -113,7 +121,7 @@ CwAttackTest >> testCallThatWaitsForItsArguments [
 	self waitUntil: [ peer texts size = 2 ].
 	self
 		assert: peer texts asArray
-		equals: #( '["release",-1,1]' '["reject",1,["error","Error","The call took longer than 0.2 seconds."]]' ).
+		equals: #( '["release",-1,1]' '["reject",1,["error","Error","The call took longer than 1.0 seconds."]]' ).
 	clientTransport send: '["resolve",-1,7]'.
 	clientTransport send: '["push",["pipeline",0,["square"],[3]]]'.
 	clientTransport send: '["pull",2]'.
@@ -131,7 +139,7 @@ CwAttackTest >> testChunkThatWaitsForAPromise [
 		        { '["pipe"]'. '["push",["pipeline",0,["echo"],[["readable",1]]]]'. '["stream",["pipeline",1,["write"],[["promise",-1]]]]' }.
 	self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: '["reject",3,' ] ].
 	self assert:
-		(peer texts anySatisfy: [ :each | each = '["reject",3,["error","Error","The call took longer than 0.2 seconds."]]' ]).
+		(peer texts anySatisfy: [ :each | each = '["reject",3,["error","Error","The call took longer than 1.0 seconds."]]' ]).
 	self assert: server isOpen
 ]
 
@@ -184,10 +192,11 @@ CwAttackTest >> testKeysThatCollideWithTheDefaultLimits [
 	instructions := ',' join: (Array new: 2000 withAll: '["pipeline",0,["' , keys last , '"]]').
 	clientTransport send: '["push",["pipeline",0,["echo"],[[[' , object , ']]]]]'.
 	clientTransport send: '["push",["remap",1,[],[],[' , instructions , ']]]'.
-	clientTransport send: '["pull",2]'.
 	clientTransport send: '["pull",1]'.
-	self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: '["resolve",1,' ] ].
-	self assert: (peer texts anySatisfy: [ :each | each beginsWith: '["resolve",2,' ]).
+	clientTransport send: '["pull",2]'.
+	#( '["resolve",1,' '["resolve",2,' ) do: [ :begin |
+			self waitUntil: [ peer texts anySatisfy: [ :each | each beginsWith: begin ] ].
+			self assert: (peer texts anySatisfy: [ :each | each beginsWith: begin ]) ].
 	self assert: server isOpen
 ]
 

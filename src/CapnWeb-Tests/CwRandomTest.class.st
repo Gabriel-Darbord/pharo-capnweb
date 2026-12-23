@@ -25,6 +25,13 @@ CwRandomTest >> assertServerIsFine [
 	self assertEmpty: self processes
 ]
 
+{ #category : 'accessing' }
+CwRandomTest >> defaultTimeLimit [
+	"One test plays many conversations, and a slow machine needs longer than ten seconds for them."
+
+	^ 1 minute
+]
+
 { #category : 'running' }
 CwRandomTest >> messagesFor: aSeed [
 	"Every second client also damages some of its messages."

@@ -102,7 +102,7 @@ CwReadableStream >> cancel [
 
 { #category : 'closing' }
 CwReadableStream >> cancel: anError [
-	"A chunk that I have ready is lost too, with the stubs in it."
+	"A chunk that I have ready is lost too, with the stubs in it. I am at my end only when the source knows it: if my process is stopped before that, somebody can cancel me again."
 
 	isStarted := true.
 	hasChunk ifTrue: [
@@ -110,8 +110,12 @@ CwReadableStream >> cancel: anError [
 			chunk := nil.
 			self releaseChunk ].
 	isAtEnd ifTrue: [ ^ self ].
-	isAtEnd := true.
-	source cancel: anError
+	[ source cancel: anError ]
+		on: Error
+		do: [ :error |
+				isAtEnd := true.
+				error pass ].
+	isAtEnd := true
 ]
 
 { #category : 'closing' }

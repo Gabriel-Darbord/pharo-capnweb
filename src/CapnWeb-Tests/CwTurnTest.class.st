@@ -213,6 +213,40 @@ CwTurnTest >> testPromiseDo [
 ]
 
 { #category : 'tests' }
+CwTurnTest >> testStopWithPatience [
+	"A busy process may reach its end first, and only then the block runs."
+
+	| end events process |
+	events := OrderedCollection new.
+	process := [
+		           end := Time millisecondClockValue + 100.
+		           [ Time millisecondClockValue < end ] whileTrue.
+		           events add: #ended ] forkAt: Processor userBackgroundPriority.
+	self waitUntil: [ end isNotNil ].
+	CwTurn stop: process patience: 5000 then: [ events add: #stopped ].
+	self waitUntil: [ events includes: #stopped ].
+	self assertCollection: events asArray equals: #( #ended #stopped )
+]
+
+{ #category : 'tests' }
+CwTurnTest >> testStopWithPatienceInFrontOfATurn [
+	"A process that waits for its turn holds something that it wants to give away. It gets that turn, and is stopped where it waits next."
+
+	| events process |
+	events := OrderedCollection new.
+	CwTurn do: [
+			process := [
+				           CwTurn do: [ events add: #turn ].
+				           Semaphore new wait.
+				           events add: #tooFar ] forkAt: Processor activePriority + 1.
+			CwTurn stop: process patience: 5000 then: [ events add: #stopped ].
+			20 milliSeconds wait ].
+	self waitUntil: [ events includes: #stopped ].
+	self assertCollection: events asArray equals: #( #turn #stopped ).
+	self assert: process isTerminated
+]
+
+{ #category : 'tests' }
 CwTurnTest >> testStoppedCallLeavesAMutexAlone [
 	"A call that waits for the mutex of an application is stopped. The mutex must not be open afterwards."
 
@@ -233,7 +267,7 @@ CwTurnTest >> testStoppedCallLeavesAMutexAlone [
 
 { #category : 'tests' }
 CwTurnTest >> testStoppedCallThatWaitsForItsTurn [
-	"The same for the mutex of the library itself."
+	"The same for the semaphore of the library itself."
 
 	| process |
 	CwTurn do: [
@@ -241,7 +275,7 @@ CwTurnTest >> testStoppedCallThatWaitsForItsTurn [
 			CwTurn stop: process.
 			self waitUntil: [ process isTerminated ] ].
 	self assert: process isTerminated.
-	self assertExcludes: (CwTurn instVarNamed: 'mutex')
+	self assertExcludes: (CwTurn instVarNamed: 'semaphore')
 ]
 
 { #category : 'tests' }

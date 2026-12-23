@@ -16,12 +16,11 @@ Class {
 	#name : 'CwTurn',
 	#superclass : 'Object',
 	#classInstVars : [
-		'mutex',
 		'tasks',
-		'isBusy',
 		'executor',
 		'owner',
-		'number'
+		'number',
+		'semaphore'
 	],
 	#category : 'CapnWeb-Turns',
 	#package : 'CapnWeb',
@@ -41,10 +40,9 @@ CwTurn class >> attempt: aBlock [
 CwTurn class >> do: aBlock [
 	"Run aBlock in a turn, then everything that it left for later, and answer its value. Inside of a turn, just run it."
 
-	^ mutex critical: [
-			  isBusy
-				  ifTrue: [ aBlock value ]
-				  ifFalse: [ self runTurn: aBlock ] ]
+	^ owner == Processor activeProcess
+		  ifTrue: [ aBlock value ]
+		  ifFalse: [ semaphore critical: [ self runTurn: aBlock ] ]
 ]
 
 { #category : 'accessing' }
@@ -75,11 +73,18 @@ CwTurn class >> hop [
 { #category : 'class initialization' }
 CwTurn class >> initialize [
 
-	mutex := Mutex new.
+	semaphore := Semaphore forMutualExclusion.
 	tasks := OrderedCollection new.
-	isBusy := false.
 	number := 0.
+	owner := nil.
 	executor := nil
+]
+
+{ #category : 'private' }
+CwTurn class >> isBusy: aProcess [
+	"Answer whether aProcess goes on without help from outside. One that waits for its turn does: a turn is short."
+
+	^ aProcess isReady or: [ aProcess suspendingList == semaphore ]
 ]
 
 { #category : 'running' }
@@ -122,23 +127,33 @@ CwTurn class >> runTasks [
 { #category : 'private' }
 CwTurn class >> runTurn: aBlock [
 
-	isBusy := true.
 	number := number + 1.
 	owner := Processor activeProcess.
 	executor := CwCurrentActivity value ifNotNil: [ :activity | activity executor ].
 	^ [ aBlock ensure: [ self runTasks ] ] ensure: [
 			  executor := nil.
-			  owner := nil.
-			  isBusy := false ]
+			  owner := nil ]
 ]
 
 { #category : 'stopping' }
 CwTurn class >> stop: aProcess [
 	"Terminate a process that runs code of the application, but never in the middle of a turn: that would leave the objects of the library half changed. The process may have blocks to run on its way out, so nobody waits for its end."
 
+	self stop: aProcess patience: 0 then: [ ]
+]
+
+{ #category : 'stopping' }
+CwTurn class >> stop: aProcess patience: anInteger then: aBlock [
+	"Terminate aProcess as `stop:` does, and run aBlock after its end. If it is busy, give it up to anInteger milliseconds to reach its end, or a place where it waits for something else than its turn."
+
+	| end |
+	end := Time millisecondClockValue + anInteger.
 	[
-		[ self suspend: aProcess ] whileFalse: [ 1 milliSecond wait ].
-		aProcess terminate ] forkAt: Processor userBackgroundPriority named: 'Cap''n Web stop'
+		[
+		[ ((self isBusy: aProcess) and: [ Time millisecondClockValue < end ]) not and: [ self suspend: aProcess ] ] valueUnpreemptively ]
+			whileFalse: [ 1 milliSecond wait ].
+		aProcess terminate.
+		aBlock value ] forkAt: Processor userBackgroundPriority named: 'Cap''n Web stop'
 ]
 
 { #category : 'private' }

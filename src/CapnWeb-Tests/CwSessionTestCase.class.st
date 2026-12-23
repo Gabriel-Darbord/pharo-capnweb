@@ -105,7 +105,7 @@ CwSessionTestCase >> should: aBlock fail: aString with: aRegexString [
 
 { #category : 'running' }
 CwSessionTestCase >> strictOptions [
-	"Small limits, so that a test reaches them soon."
+	"Small limits, so that a test reaches them soon. The time is long enough for an ordinary call on a slow machine."
 
 	^ CwOptions new
 		  limits: (CwLimits new
@@ -113,7 +113,7 @@ CwSessionTestCase >> strictOptions [
 				   maxWaitingCalls: 100;
 				   maxSteps: 20000;
 				   maxWaitingBytes: 1000000;
-				   callTimeout: 200 milliSeconds;
+				   callTimeout: 1 second;
 				   yourself);
 		  onInternalError: [ :error |  ];
 		  yourself

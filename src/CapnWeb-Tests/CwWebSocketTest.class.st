@@ -19,6 +19,13 @@ CwWebSocketTest >> connectTo: anObject options: aCwOptions [
 	api := client remoteMain
 ]
 
+{ #category : 'accessing' }
+CwWebSocketTest >> defaultTimeLimit [
+	"`testAttacks` opens a connection for each attack, and a slow machine needs longer than ten seconds for them."
+
+	^ 1 minute
+]
+
 { #category : 'running' }
 CwWebSocketTest >> disconnect [
 

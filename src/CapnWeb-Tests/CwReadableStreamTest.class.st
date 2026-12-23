@@ -10,6 +10,15 @@ Class {
 }
 
 { #category : 'tests' }
+CwReadableStreamTest >> computeFor: anInteger [
+	"Keep the processor busy for anInteger milliseconds: this does not wait."
+
+	| end |
+	end := Time millisecondClockValue + anInteger.
+	[ Time millisecondClockValue < end ] whileTrue
+]
+
+{ #category : 'tests' }
 CwReadableStreamTest >> endlessStream [
 
 	^ CwReadableStream chunksFrom: (Generator on: [ :out | [ out nextPut: (String new: 10000 withAll: $x) ] repeat ])
@@ -375,6 +384,44 @@ CwReadableStreamTest >> testSentOnlyOnce [
 	self wait: (api value: stream).
 	self should: [ self wait: (api value: stream) ] fail: 'TypeError' with: 'read or sent already'.
 	self assertNothingLeft
+]
+
+{ #category : 'tests' }
+CwReadableStreamTest >> testSessionEndsWhileTheSourceIsBusy [
+	"The block of a generator computes its next chunk when the session ends. It is not cut there: it comes to that chunk, and then its own `ensure:` block runs."
+
+	| isBusy events |
+	isBusy := false.
+	events := OrderedCollection new.
+	self serve: [ :in | in upToEnd ].
+	api value: (CwReadableStream chunksFrom: (Generator on: [ :out |
+					  [
+						  out nextPut: 'chunk'.
+						  isBusy := true.
+						  self computeFor: 100.
+						  events add: #computed.
+						  out nextPut: 'late' ] ensure: [ events add: #ended ] ])).
+	self waitUntil: [ isBusy ].
+	client closed: (CwError message: 'lost').
+	self waitUntil: [ events includes: #ended ].
+	self assertCollection: events asArray equals: #( #computed #ended )
+]
+
+{ #category : 'tests' }
+CwReadableStreamTest >> testSessionEndsWhileTheSourceNeverAnswers [
+	"The block of a generator never comes to its next chunk. The process that reads it ends all the same."
+
+	| process |
+	self serve: [ :in | in upToEnd ].
+	api value: (CwReadableStream chunksFrom: (Generator on: [ :out |
+					  out nextPut: 'chunk'.
+					  process := Processor activeProcess.
+					  [ self computeFor: 1 ] repeat ])).
+	self waitUntil: [ process isNotNil ].
+	self deny: process isTerminated.
+	client closed: (CwError message: 'lost').
+	self waitUntil: [ process isTerminated ].
+	self assert: process isTerminated
 ]
 
 { #category : 'tests' }

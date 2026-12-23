@@ -14,6 +14,8 @@ api call: 'sum' with: (CwReadableStream chunksFrom: (Generator on: [ :out | ... 
 
 If a `Generator` fails, the error takes the place of the last chunk before it, because a generator is always one element ahead.
 
+When the reader is gone, or the session ends, the library closes the stream. The block of a `Generator` then ends at an element, and its `ensure:` blocks run. If it computes for more than a second without one, it is stopped where it is.
+
 ## Read a stream
 
 A `ReadableStream` that arrives is a `CwReadableStream`:
