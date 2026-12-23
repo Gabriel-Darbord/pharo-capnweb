@@ -5,7 +5,7 @@ I copy a value of the application into a `CwPayload`, and refuse what cannot be 
 
 The copy has fewer kinds of values than the original: every sequence is an `Array`, every dictionary an `OrderedDictionary` with strings as keys, every set a `CwSet`, every exception a `CwError`. An object with exposed methods and a block are a `CwStub`.
 
-A stub in the value stays with the application, and the copy holds a reference of its own. It is different for the answer of an exposed method: a stub that is answered goes to the caller for good. Only if it came in the `arguments` of the same call it is copied, because these are released at the end of the call.
+A stub in the value stays with the application, and the copy holds a reference of its own. So it is for the value of a property, which can be read again. It is different for the answer of a call: a stub that is answered goes to the caller for good. Only if it came in the `arguments` of the same call it is copied, because these are released at the end of the call.
 
 `copiedSize` is about how much memory the copy takes, which its payload then knows. If `isMetered` is true I work for the other side: the executor of the current turn counts that memory, and my work.
 "

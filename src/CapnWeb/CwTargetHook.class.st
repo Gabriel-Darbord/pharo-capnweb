@@ -28,7 +28,7 @@ CwTargetHook >> callPath: anArray with: aCwPayload [
 		  protect: [
 				  | method |
 				  method := (target callableAt: anArray) ifNil: [ CwError typeError: (self notAFunction: anArray) ].
-				  self run: method with: aCwPayload ]
+				  self run: [ :arguments | CwCopier new copyAnswer: (method value: arguments) arguments: aCwPayload ] with: aCwPayload ]
 		  releasing: aCwPayload
 ]
 
@@ -70,6 +70,13 @@ CwTargetHook >> pull [
 	^ CwDeferred rejected: (CwError message: 'Tried to resolve a non-promise stub.')
 ]
 
+{ #category : 'calling' }
+CwTargetHook >> read: aBlock [
+	"aBlock answers the value of a property. A stub in it stays with the object, and the other side gets a reference of its own each time."
+
+	^ self protect: [ self run: [ :arguments | CwCopier new copy: aBlock value ] with: CwPayload empty ] releasing: CwPayload empty
+]
+
 { #category : 'private' }
 CwTargetHook >> releaseOnce [
 
@@ -78,7 +85,7 @@ CwTargetHook >> releaseOnce [
 
 { #category : 'calling' }
 CwTargetHook >> run: aBlock with: aCwPayload [
-	"Run aBlock with the arguments, in a process of the application, once all of them are there. Answer a hook for its result."
+	"Run aBlock with the arguments, in a process of the application, once all of them are there. It answers the payload of the result. Answer a hook for that."
 
 	| result executor begin |
 	result := CwDeferred new.
@@ -116,7 +123,7 @@ CwTargetHook >> start: aBlock with: aCwPayload into: aCwDeferred after: anIntege
 	failure := [ :error | self finish: aCwPayload with: [ aCwDeferred resolve: (CwErrorHook error: error countedFor: executor) ] ].
 	[
 		executor
-			perform: [ (CwCopier new copyAnswer: (aBlock value: aCwPayload value) arguments: aCwPayload) countFor: executor ]
+			perform: [ (aBlock value: aCwPayload value) countFor: executor ]
 			after: anInteger
 			then: [ :payload | self finish: aCwPayload with: [ aCwDeferred resolve: (CwValueHook payload: payload) ] ]
 			failing: failure ]

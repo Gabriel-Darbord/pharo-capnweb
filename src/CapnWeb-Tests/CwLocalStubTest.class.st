@@ -183,6 +183,24 @@ CwLocalStubTest >> testPropertyIsReadWhenItIsNeeded [
 ]
 
 { #category : 'tests' }
+CwLocalStubTest >> testPropertyKeepsItsStub [
+	"An object may show a stub of its own as often as somebody asks. Each time it gives a reference that the other side can release."
+
+	| keeper stub shown |
+	keeper := CwScenarioKeeper on: counter.
+	stub := CwStub on: keeper.
+	self assert: (self wait: (stub / 'counter' call: 'increment' with: 1)) equals: 2.
+	shown := self wait: stub / 'counter'.
+	self assert: (self wait: (shown call: 'increment' with: 1)) equals: 3.
+	shown release.
+	self assert: (self wait: stub / 'counter' / 'value') equals: 3.
+	stub release.
+	self deny: counter isGone.
+	keeper counter release.
+	self assertGone
+]
+
+{ #category : 'tests' }
 CwLocalStubTest >> testRejection [
 	"Calls that wait, the promise itself and `onBroken:` get the same error. Nobody needs to look at it."
 

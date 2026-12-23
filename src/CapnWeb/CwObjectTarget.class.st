@@ -44,10 +44,7 @@ CwObjectTarget >> object: anObject interface: aCwInterface [
 { #category : 'calling' }
 CwObjectTarget >> property: aName of: aCwTargetHook [
 
-	(interface propertyNamed: aName) ifNotNil: [ :method |
-			^ aCwTargetHook
-				  protect: [ aCwTargetHook run: [ :arguments | self run: method with: arguments ] with: CwPayload empty ]
-				  releasing: CwPayload empty ].
+	(interface propertyNamed: aName) ifNotNil: [ :method | ^ aCwTargetHook read: [ self run: method with: #(  ) ] ].
 	(interface callNamed: aName) ifNotNil: [
 		^ CwValueHook payload: (CwPayload empty adopt: (CwTargetHook on: (CwMethodTarget name: aName of: self))) ].
 	^ super property: aName of: aCwTargetHook

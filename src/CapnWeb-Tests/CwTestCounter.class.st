@@ -1,7 +1,7 @@
 "
 I am the `Counter` of the tests of the JavaScript library (`__tests__/test-util.ts`), for Pharo.
 
-	(CwTestCounter from: 4) increment: 3 """"7""""
+	(CwTestCounter from: 4) increment: 3 ""7""
 
 `isGone` is true once the other side has released me.
 "

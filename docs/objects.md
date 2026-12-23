@@ -19,7 +19,7 @@ Counter >> goAway
 ```
 
 - `capnwebCall:` is a method that is called with arguments. A missing argument is `nil`, and arguments that are too many are dropped.
-- `capnwebProperty:` is a property that is read without arguments.
+- `capnwebProperty:` is a property that is read without arguments. If its value holds a stub, the object keeps that stub, and each reader gets a reference of its own. So answer a stub that the object holds. A method that makes a new stub each time should be a call, because a call gives its stub to the caller for good.
 - `capnwebRelease` runs when the other side has released its last reference to the object. An object that was passed twice hears of it twice. The main object hears of it at the end of each session.
 
 `(CwInterface of: Counter) names` lists what a class exposes. [Security](security.md) says why nothing else can be reached.
