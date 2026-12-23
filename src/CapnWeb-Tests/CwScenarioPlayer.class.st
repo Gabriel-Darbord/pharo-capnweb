@@ -540,7 +540,7 @@ CwScenarioPlayer >> stepOnBroken: anArray [
 	<scenarioStep: 'onBroken'>
 	(self at: anArray first) onBroken: [ :error |
 			(self logAt: anArray second) add: error messageText.
-			anArray at: 3 ifPresent: [ :name | (self at: name) release ] ]
+			(anArray at: 3 ifAbsent: [ nil ]) ifNotNil: [ :name | (self at: name) release ] ]
 ]
 
 { #category : 'steps' }
