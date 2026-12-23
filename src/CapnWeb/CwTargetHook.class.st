@@ -1,0 +1,127 @@
+"
+I stand for an object or a block of this image. My `target` is a `CwTarget`, which knows what may be called on it.
+"
+Class {
+	#name : 'CwTargetHook',
+	#superclass : 'CwHook',
+	#instVars : [
+		'target'
+	],
+	#category : 'CapnWeb-Hooks',
+	#package : 'CapnWeb',
+	#tag : 'Hooks'
+}
+
+{ #category : 'instance creation' }
+CwTargetHook class >> on: aCwTarget [
+
+	^ self new
+		  target: aCwTarget;
+		  yourself
+]
+
+{ #category : 'calling' }
+CwTargetHook >> callPath: anArray with: aCwPayload [
+
+	anArray size > 1 ifTrue: [ ^ self throughPropertyOf: anArray do: [ :hook :rest | hook callPath: rest with: aCwPayload ] ].
+	^ self
+		  protect: [
+				  | method |
+				  method := (target callableAt: anArray) ifNil: [ CwError typeError: (self notAFunction: anArray) ].
+				  self run: method with: aCwPayload ]
+		  releasing: aCwPayload
+]
+
+{ #category : 'references' }
+CwTargetHook >> dup [
+
+	^ self class on: target
+]
+
+{ #category : 'private' }
+CwTargetHook >> finish: aCwPayload with: aBlock [
+
+	aBlock value.
+	aCwPayload release.
+	target release
+]
+
+{ #category : 'calling' }
+CwTargetHook >> getPath: anArray [
+
+	anArray size > 1 ifTrue: [ ^ self throughPropertyOf: anArray do: [ :hook :rest | hook getPath: rest ] ].
+	^ anArray
+		  ifEmpty: [ CwErrorHook error: (CwError type: 'Can''t dup an RpcTarget stub as a promise.') ]
+		  ifNotEmpty: [ target property: anArray first of: self ]
+]
+
+{ #category : 'calling' }
+CwTargetHook >> pull [
+
+	^ CwDeferred rejected: (CwError message: 'Tried to resolve a non-promise stub.')
+]
+
+{ #category : 'private' }
+CwTargetHook >> releaseOnce [
+
+	target release
+]
+
+{ #category : 'calling' }
+CwTargetHook >> run: aBlock with: aCwPayload [
+	"Run aBlock with the arguments, in a process of the application, once all of them are there. Answer a hook for its result."
+
+	| result executor |
+	result := CwDeferred new.
+	target retain.
+	aCwPayload isComplete ifTrue: [
+			self start: aBlock with: aCwPayload into: result.
+			^ CwPromiseHook on: result ].
+	executor := CwTurn executor.
+	aCwPayload complete
+		whenResolved: [
+				executor callEnded.
+				self start: aBlock with: aCwPayload into: result ]
+		whenRejected: [ :error |
+				executor callEnded.
+				self finish: aCwPayload with: [ result reject: error ] ].
+	executor callAdded.
+	^ CwPromiseHook on: result
+]
+
+{ #category : 'private' }
+CwTargetHook >> start: aBlock with: aCwPayload into: aCwDeferred [
+
+	| failure |
+	failure := [ :error | self finish: aCwPayload with: [ aCwDeferred reject: error ] ].
+	[
+		CwTurn executor
+			perform: [ CwCopier new copyAnswer: (aBlock value: aCwPayload value) arguments: aCwPayload ]
+			then: [ :payload | self finish: aCwPayload with: [ aCwDeferred resolve: (CwValueHook payload: payload) ] ]
+			failing: failure ]
+		on: CwError
+		do: failure
+]
+
+{ #category : 'accessing' }
+CwTargetHook >> target: aCwTarget [
+
+	target := aCwTarget.
+	target retain
+]
+
+{ #category : 'private' }
+CwTargetHook >> throughPropertyOf: anArray do: aBlock [
+	"Read the first property, and let aBlock go on with what is there."
+
+	| property |
+	property := self getPath: (anArray first: 1).
+	^ [ aBlock value: property value: anArray allButFirst ] ensure: [ property release ]
+]
+
+{ #category : 'references' }
+CwTargetHook >> whenBroken: aCwBrokenCallback [
+	"An object of this image does not break."
+
+	
+]

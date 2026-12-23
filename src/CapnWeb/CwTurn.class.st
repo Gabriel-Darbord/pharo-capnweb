@@ -1,0 +1,112 @@
+"
+I am the turn of the library: the short time in which it changes its own objects. My class side is the whole of me.
+
+JavaScript has one thread, and the protocol relies on it: a message is handled to its end before the next one. Pharo has many processes. So everything that touches a session, a stub or a promise happens in a turn, and there is one turn at a time in the image.
+
+	CwTurn do: [ session send: message ].
+	CwTurn later: [ deferred resolve: 42 ]
+
+`do:` runs a block in a turn. `later:` puts a block at the end of the current turn, as a promise of JavaScript does with its callbacks. They run in order, before the turn is over.
+
+The code of the application never runs in a turn, so it may take its time. A `CwExecutor` runs it. `executor` is the one that the current turn works for.
+"
+Class {
+	#name : 'CwTurn',
+	#superclass : 'Object',
+	#classInstVars : [
+		'mutex',
+		'tasks',
+		'isBusy',
+		'executor'
+	],
+	#category : 'CapnWeb-Turns',
+	#package : 'CapnWeb',
+	#tag : 'Turns'
+}
+
+{ #category : 'running' }
+CwTurn class >> do: aBlock [
+	"Run aBlock in a turn, then everything that it left for later, and answer its value. Inside of a turn, just run it."
+
+	^ mutex critical: [
+			  isBusy
+				  ifTrue: [ aBlock value ]
+				  ifFalse: [ self runTurn: aBlock ] ]
+]
+
+{ #category : 'accessing' }
+CwTurn class >> executor [
+	"The executor for which the current turn works."
+
+	^ executor ifNil: [ CwExecutor default ]
+]
+
+{ #category : 'running' }
+CwTurn class >> for: anExecutor do: aBlock [
+	"Run aBlock in a turn that works for anExecutor."
+
+	^ self do: [
+			  | outer |
+			  outer := executor.
+			  executor := anExecutor.
+			  aBlock ensure: [ executor := outer ] ]
+]
+
+{ #category : 'running' }
+CwTurn class >> hop [
+	"Count one step along a chain of references. The other side can make a chain that comes back to its start, and nobody may follow it for ever."
+
+	self executor spend: 100
+]
+
+{ #category : 'class initialization' }
+CwTurn class >> initialize [
+
+	mutex := Mutex new.
+	tasks := OrderedCollection new.
+	isBusy := false.
+	executor := nil
+]
+
+{ #category : 'running' }
+CwTurn class >> later: aBlock [
+	"Run aBlock at the end of this turn, for the same executor."
+
+	self do: [ self later: aBlock for: executor ]
+]
+
+{ #category : 'running' }
+CwTurn class >> later: aBlock for: anExecutor [
+
+	self do: [ tasks addLast: anExecutor -> aBlock ]
+]
+
+{ #category : 'reporting' }
+CwTurn class >> report: anError [
+	"Say in the Transcript what went wrong. Nobody else may hear of it."
+
+	Transcript crShow: 'Cap''n Web: ' , anError description
+]
+
+{ #category : 'private' }
+CwTurn class >> runTasks [
+	"An error of one task must not keep the others from running. Nothing in the library should signal one here."
+
+	[ tasks isEmpty ] whileFalse: [
+			| task |
+			task := tasks removeFirst.
+			executor := task key.
+			[ task value value ]
+				on: Error
+				do: [ :error | self report: error ] ]
+]
+
+{ #category : 'private' }
+CwTurn class >> runTurn: aBlock [
+
+	isBusy := true.
+	executor := CwCurrentActivity value ifNotNil: [ :activity | activity executor ].
+	^ [ aBlock ensure: [ self runTasks ] ] ensure: [
+			  executor := nil.
+			  isBusy := false ]
+]

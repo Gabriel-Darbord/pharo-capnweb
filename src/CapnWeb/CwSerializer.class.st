@@ -50,6 +50,12 @@ CwSerializer >> bigInt: anInteger [
 		  anInteger printString }
 ]
 
+{ #category : 'private' }
+CwSerializer >> exported: anInteger [
+
+	^ exports add: anInteger
+]
+
 { #category : 'initialization' }
 CwSerializer >> exporter: aSession [
 
@@ -112,13 +118,14 @@ CwSerializer >> visitDictionary: aDictionary [
 CwSerializer >> visitException: aCwError [
 	"The session may replace the error by another one, which then may carry a stack."
 
-	| error properties |
-	error := exporter errorToSend: aCwError.
+	| replacement error properties |
+	replacement := exporter errorToSend: aCwError.
+	error := replacement ifNil: [ aCwError ] ifNotNil: [ (CwErrorCopier new copy: replacement) value ].
 	properties := OrderedDictionary new.
 	error properties keysAndValuesDo: [ :key :value | properties at: key put: (self visit: value as: key) ].
 	^ Array streamContents: [ :out |
 			  | stack |
-			  stack := error == aCwError ifFalse: [ error stack ].
+			  stack := replacement ifNotNil: [ error stack ].
 			  out
 				  nextPut: 'error';
 				  nextPut: error name;
@@ -179,6 +186,29 @@ CwSerializer >> visitMap: aCwMap [
 CwSerializer >> visitNil: anUndefinedObject [
 
 	^ anUndefinedObject
+]
+
+{ #category : 'visiting' }
+CwSerializer >> visitPromise: aCwPromise [
+
+	| hook path |
+	hook := aCwPromise liveHook.
+	path := aCwPromise path.
+	(hook importIdFor: exporter) ifNotNil: [ :id |
+			^ path
+				  ifEmpty: [
+						  {
+							  'pipeline'.
+							  id } ]
+				  ifNotEmpty: [
+						  {
+							  'pipeline'.
+							  id.
+							  path } ] ].
+	hook := path ifEmpty: [ hook dup ] ifNotEmpty: [ hook getPath: path ].
+	^ {
+		  'promise'.
+		  (self exported: (exporter exportPromise: hook)) }
 ]
 
 { #category : 'visiting' }
@@ -249,6 +279,21 @@ CwSerializer >> visitString: aString [
 ]
 
 { #category : 'visiting' }
+CwSerializer >> visitStub: aCwStub [
+	"An object of the other side goes home under its own number. Any other object gets one."
+
+	| hook |
+	hook := aCwStub liveHook.
+	(hook importIdFor: exporter) ifNotNil: [ :id |
+			^ {
+				  'import'.
+				  id } ].
+	^ {
+		  'export'.
+		  (self exported: (exporter exportStub: hook dup)) }
+]
+
+{ #category : 'visiting' }
 CwSerializer >> visitTypedArray: aCwTypedArray [
 
 	aCwTypedArray typeName = 'Uint8Array' ifTrue: [ ^ self visitBytes: aCwTypedArray bytes ].
@@ -270,4 +315,11 @@ CwSerializer >> visitUrl: aCwUrl [
 	^ {
 		  'url'.
 		  aCwUrl text }
+]
+
+{ #category : 'writing' }
+CwSerializer >> write: anObject [
+	"Answer the expression for anObject. If it cannot be sent, take back the numbers that I gave out, and signal the error."
+
+	^ [ self visit: anObject ] ifCurtailed: [ exporter unexport: exports ]
 ]

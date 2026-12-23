@@ -3,9 +3,12 @@ I say how much the other side of a session may ask for. A peer that goes beyond 
 
 	CwLimits new
 		maxMessageSize: 1024 * 1024;
+		callTimeout: 10 seconds;
 		yourself
 
 `maxDepth`, `maxBigIntDigits` and `maxMessageSize` are those of the JavaScript library, with the same defaults. A message is measured in UTF-16 units, as there.
+
+The others are mine. `maxReferences` is the number of entries in each table of a session, `maxWaitingCalls` the number of calls that came and are not finished, `callTimeout` the time that one call may take. `maxSteps` is the work that one message may cause inside of the library, `maxWaitingBytes` what may wait in memory for a slow reader.
 "
 Class {
 	#name : 'CwLimits',
@@ -13,7 +16,12 @@ Class {
 	#instVars : [
 		'maxDepth',
 		'maxBigIntDigits',
-		'maxMessageSize'
+		'maxMessageSize',
+		'maxReferences',
+		'maxWaitingCalls',
+		'maxSteps',
+		'maxWaitingBytes',
+		'callTimeout'
 	],
 	#category : 'CapnWeb-Messages',
 	#package : 'CapnWeb',
@@ -26,13 +34,43 @@ CwLimits class >> default [
 	^ self new
 ]
 
+{ #category : 'instance creation' }
+CwLimits class >> unlimited [
+	"For the code of this side. The depth keeps its limit, because a value that contains itself has no end."
+
+	^ self new
+		  maxReferences: Float infinity;
+		  maxWaitingCalls: Float infinity;
+		  maxSteps: Float infinity;
+		  callTimeout: nil;
+		  yourself
+]
+
+{ #category : 'accessing' }
+CwLimits >> callTimeout [
+	"How long one call may take, with the time in which it waits. nil means as long as it wants."
+
+	^ callTimeout
+]
+
+{ #category : 'accessing' }
+CwLimits >> callTimeout: aDurationOrNil [
+
+	callTimeout := aDurationOrNil
+]
+
 { #category : 'initialization' }
 CwLimits >> initialize [
 
 	super initialize.
 	maxDepth := 256.
 	maxBigIntDigits := 16384.
-	maxMessageSize := 32 * 1024 * 1024
+	maxMessageSize := 32 * 1024 * 1024.
+	maxReferences := 10000.
+	maxWaitingCalls := 10000.
+	maxSteps := 1000000.
+	maxWaitingBytes := 64 * 1024 * 1024.
+	callTimeout := 1 minute
 ]
 
 { #category : 'accessing' }
@@ -79,4 +117,56 @@ CwLimits >> maxMessageSize [
 CwLimits >> maxMessageSize: anInteger [
 
 	maxMessageSize := anInteger
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxReferences [
+	"How many objects of each side a session may hold for the other one."
+
+	^ maxReferences
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxReferences: anInteger [
+
+	maxReferences := anInteger
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxSteps [
+	"How much work one message may cause in the library itself. One step copies one value, or 16 characters or bytes, or runs one instruction of a `map`."
+
+	^ maxSteps
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxSteps: anInteger [
+
+	maxSteps := anInteger
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxWaitingBytes [
+	"How much of the messages for a slow peer, or of a stream that nobody reads, may wait in memory."
+
+	^ maxWaitingBytes
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxWaitingBytes: anInteger [
+
+	maxWaitingBytes := anInteger
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxWaitingCalls [
+	"How many calls may wait for their turn, or for a result."
+
+	^ maxWaitingCalls
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxWaitingCalls: anInteger [
+
+	maxWaitingCalls := anInteger
 ]

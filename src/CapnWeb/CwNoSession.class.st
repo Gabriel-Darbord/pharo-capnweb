@@ -15,7 +15,37 @@ Class {
 { #category : 'exporting' }
 CwNoSession >> errorToSend: aCwError [
 
-	^ aCwError
+	^ nil
+]
+
+{ #category : 'importing' }
+CwNoSession >> exportAt: anInteger [
+
+	CwError signal: 'no such entry on exports table: ' , anInteger asString
+]
+
+{ #category : 'exporting' }
+CwNoSession >> exportPromise: aCwHook [
+
+	self refuseReference: 'Cannot serialize RPC stubs without an RPC session.' of: aCwHook
+]
+
+{ #category : 'exporting' }
+CwNoSession >> exportStub: aCwHook [
+
+	self refuseReference: 'Cannot serialize RPC stubs without an RPC session.' of: aCwHook
+]
+
+{ #category : 'importing' }
+CwNoSession >> importPromise: anInteger [
+
+	CwError signal: 'Cannot deserialize RPC stubs without an RPC session.'
+]
+
+{ #category : 'importing' }
+CwNoSession >> importStub: anInteger [
+
+	CwError signal: 'Cannot deserialize RPC stubs without an RPC session.'
 ]
 
 { #category : 'initialization' }
@@ -35,4 +65,18 @@ CwNoSession >> limits [
 CwNoSession >> limits: aCwLimits [
 
 	limits := aCwLimits
+]
+
+{ #category : 'private' }
+CwNoSession >> refuseReference: aString of: aCwHook [
+
+	aCwHook release.
+	CwError signal: aString
+]
+
+{ #category : 'exporting' }
+CwNoSession >> unexport: aCollection [
+	"Nothing was exported."
+
+	
 ]

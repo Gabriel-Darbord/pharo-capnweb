@@ -30,6 +30,13 @@ CwDeserializer class >> for: aSession [
 		  yourself
 ]
 
+{ #category : 'class initialization' }
+CwDeserializer class >> initialize [
+	"Forget the table when I am loaded again."
+
+	readers := nil
+]
+
 { #category : 'accessing' }
 CwDeserializer class >> readers [
 	"The message that reads each instruction of the protocol, by its name on the wire."
@@ -38,7 +45,23 @@ CwDeserializer class >> readers [
 			  readers := Dictionary newFromPairs:
 				             #( 'undefined' #readUndefined: 'inf' #readInfinity: '-inf' #readNegativeInfinity: 'nan' #readNaN: 'bigint'
 				                #readBigInt: 'date' #readDate: 'bytes' #readBytes: 'regexp' #readRegExp: 'url' #readUrl: 'set' #readSet:
-				                'map' #readMap: 'error' #readError: 'headers' #readHeaders: 'request' #readRequest: 'response' #readResponse: ) ]
+				                'map' #readMap: 'error' #readError: 'headers' #readHeaders: 'request' #readRequest: 'response' #readResponse:
+				                'import' #readImport: 'pipeline' #readPipeline: 'export' #readExport: 'promise' #readPromise: ) ]
+]
+
+{ #category : 'private' }
+CwDeserializer >> addPromise: aCwHook [
+
+	^ payload addPromise: (CwPromise hook: (payload addHook: aCwHook)) placer: placer place: place
+]
+
+{ #category : 'private' }
+CwDeserializer >> argumentsFrom: anArray [
+	"The arguments get a payload of their own, because the call takes it over."
+
+	^ (self class for: importer)
+		  depth: depth;
+		  read: { anArray }
 ]
 
 { #category : 'private' }
@@ -53,11 +76,15 @@ CwDeserializer >> arrayAt: anInteger of: anArray [
 
 { #category : 'private' }
 CwDeserializer >> base64At: anInteger of: anArray [
+	"By default the decoder skips every character that it does not know."
 
 	| text |
 	text := (self stringAt: anInteger of: anArray) trimRight: [ :each | each = $= ].
 	text := text , (String new: text size negated \\ 4 withAll: $=).
-	^ [ ZnBase64Encoder new decode: text ]
+	^ [
+		  ZnBase64Encoder new
+			  whitespace: #separator;
+			  decode: text ]
 		  on: Error
 		  do: [ self refuseExpression: anArray ]
 ]
@@ -69,6 +96,12 @@ CwDeserializer >> check: anArray hasSize: anInteger [
 ]
 
 { #category : 'private' }
+CwDeserializer >> checkPlaceForPromise [
+
+	placer ifNil: [ CwError typeError: ('Cannot deserialize a promise as {1}.' format: { place }) ]
+]
+
+{ #category : 'private' }
 CwDeserializer >> headersFrom: aCollectionOfPairs [
 
 	(aCollectionOfPairs isArray and: [
@@ -76,6 +109,16 @@ CwDeserializer >> headersFrom: aCollectionOfPairs [
 			 each isArray and: [ each size = 2 and: [ each allSatisfy: [ :part | part isString ] ] ] ] ]) ifFalse: [
 		CwError typeError: 'Request headers must be serialized as an array of pairs.' ].
 	^ CwHeaders withPairs: aCollectionOfPairs
+]
+
+{ #category : 'private' }
+CwDeserializer >> idAt: anInteger of: anArray [
+
+	| id |
+	id := anArray at: anInteger ifAbsent: [ nil ].
+	^ id isInteger
+		  ifTrue: [ id ]
+		  ifFalse: [ self refuseExpression: anArray ]
 ]
 
 { #category : 'initialization' }
@@ -110,11 +153,20 @@ CwDeserializer >> isObject: anObject [
 	^ anObject isKindOf: OrderedDictionary
 ]
 
+{ #category : 'private' }
+CwDeserializer >> pathAt: anInteger of: anArray [
+
+	| path |
+	path := self arrayAt: anInteger of: anArray.
+	(path allSatisfy: [ :each | each isString or: [ each isNumber ] ]) ifFalse: [ self refuseExpression: anArray ].
+	^ path
+]
+
 { #category : 'reading' }
 CwDeserializer >> read: anExpression [
 	"Answer the payload. If the expression is wrong, give back what it already took, and signal the error."
 
-	payload value: (self visit: anExpression).
+	[ payload value: (self visit: anExpression) ] ifCurtailed: [ payload release ].
 	^ payload
 ]
 
@@ -176,11 +228,23 @@ CwDeserializer >> readError: anArray [
 	^ error
 ]
 
+{ #category : 'reading - references' }
+CwDeserializer >> readExport: anArray [
+
+	^ CwStub hook: (payload addHook: (importer importStub: (self idAt: 2 of: anArray)))
+]
+
 { #category : 'reading - plain' }
 CwDeserializer >> readHeaders: anArray [
 
 	self check: anArray hasSize: 2.
 	^ self headersFrom: (self arrayAt: 2 of: anArray)
+]
+
+{ #category : 'reading - references' }
+CwDeserializer >> readImport: anArray [
+
+	^ CwStub hook: (payload addHook: (self referenceIn: anArray))
 ]
 
 { #category : 'reading - plain' }
@@ -213,6 +277,20 @@ CwDeserializer >> readNaN: anArray [
 CwDeserializer >> readNegativeInfinity: anArray [
 
 	^ Float negativeInfinity
+]
+
+{ #category : 'reading - references' }
+CwDeserializer >> readPipeline: anArray [
+
+	self checkPlaceForPromise.
+	^ self addPromise: (self referenceIn: anArray)
+]
+
+{ #category : 'reading - references' }
+CwDeserializer >> readPromise: anArray [
+
+	self checkPlaceForPromise.
+	^ self addPromise: (importer importPromise: (self idAt: 2 of: anArray))
 ]
 
 { #category : 'private' }
@@ -289,6 +367,22 @@ CwDeserializer >> readUrl: anArray [
 	url := CwUrl text: (self stringAt: 2 of: anArray).
 	url isAbsolute ifFalse: [ CwError typeError: 'Invalid URL' ].
 	^ url
+]
+
+{ #category : 'private' }
+CwDeserializer >> referenceIn: anArray [
+	"Answer a hook for something that this side exported, or for what comes out of it: `[name, id, path?, arguments?]`."
+
+	| hook path |
+	hook := importer exportAt: (self idAt: 2 of: anArray).
+	anArray size = 2 ifTrue: [
+			^ anArray first = 'import'
+				  ifTrue: [ hook dup ]
+				  ifFalse: [ hook getPath: #(  ) ] ].
+	path := self pathAt: 3 of: anArray.
+	anArray size = 3 ifTrue: [ ^ hook getPath: path ].
+	self check: anArray hasSize: 4.
+	^ hook callPath: path with: (self argumentsFrom: (self arrayAt: 4 of: anArray))
 ]
 
 { #category : 'private' }

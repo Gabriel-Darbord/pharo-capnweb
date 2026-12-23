@@ -45,6 +45,12 @@ CwValueVisitor >> visitBlob: aCwBlob [
 ]
 
 { #category : 'visiting' }
+CwValueVisitor >> visitBlock: aBlock [
+
+	^ self refuse: aBlock
+]
+
+{ #category : 'visiting' }
 CwValueVisitor >> visitBoolean: aBoolean [
 
 	^ self refuse: aBoolean
@@ -118,6 +124,12 @@ CwValueVisitor >> visitObject: anObject [
 ]
 
 { #category : 'visiting' }
+CwValueVisitor >> visitPromise: aCwPromise [
+
+	^ self refuse: aCwPromise
+]
+
+{ #category : 'visiting' }
 CwValueVisitor >> visitRegExp: aCwRegExp [
 
 	^ self refuse: aCwRegExp
@@ -151,6 +163,12 @@ CwValueVisitor >> visitSet: aCollection [
 CwValueVisitor >> visitString: aString [
 
 	^ self refuse: aString
+]
+
+{ #category : 'visiting' }
+CwValueVisitor >> visitStub: aCwStub [
+
+	^ self refuse: aCwStub
 ]
 
 { #category : 'visiting' }
