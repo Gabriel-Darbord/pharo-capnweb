@@ -107,6 +107,19 @@ CwImport >> inputEnded: aCwError [
 ]
 
 { #category : 'calling' }
+CwImport >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+
+	resolution ifNil: [
+			^ session
+				  mapImport: id
+				  path: anArray
+				  captures: aCwPayload
+				  instructions: anotherArray ].
+	CwTurn hop.
+	^ resolution mapPath: anArray captures: aCwPayload instructions: anotherArray
+]
+
+{ #category : 'calling' }
 CwImport >> pull [
 
 	resolution ifNotNil: [ ^ resolution pull ].

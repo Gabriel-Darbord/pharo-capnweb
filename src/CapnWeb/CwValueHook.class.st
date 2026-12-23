@@ -65,6 +65,22 @@ CwValueHook >> getPath: anArray [
 		  releasing: copy
 ]
 
+{ #category : 'calling' }
+CwValueHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+
+	^ self
+		  protect: [
+				  | reader result |
+				  reader := self read: anArray.
+				  reader isAtEnd
+					  ifFalse: [ reader stub liveHook mapPath: reader stub path , reader path captures: aCwPayload instructions: anotherArray ]
+					  ifTrue: [
+							  result := (CwMapping captures: aCwPayload instructions: anotherArray) map: reader value.
+							  aCwPayload release.
+							  self class payload: result ] ]
+		  releasing: aCwPayload
+]
+
 { #category : 'accessing' }
 CwValueHook >> payload: aCwPayload [
 

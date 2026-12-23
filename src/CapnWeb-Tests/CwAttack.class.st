@@ -31,7 +31,8 @@ CwAttack class >> all [
 		  self onNumbers.
 		  self onSizes.
 		  self onShapes.
-		  self onReferences } flattened
+		  self onReferences.
+		  self onMaps } flattened
 ]
 
 { #category : 'instance creation' }
@@ -56,6 +57,75 @@ CwAttack class >> end: aString with: aCollection expect: aRegexString [
 		  pattern: aRegexString
 		  endsSession: true;
 		  yourself
+]
+
+{ #category : 'attacks' }
+CwAttack class >> mapWith: aString expect: aRegexString [
+	"The captures and instructions of aString give an error, or something harmless, and the session goes on."
+
+	^ self
+		  answer: 'map with ' , aString
+		  with: {
+				  '["push",["pipeline",0,["echo"],[[[1,2,3]]]]]'.
+				  ('["push",["remap",1,[],{1}]]' format: { aString }).
+				  '["pull",2]' }
+		  expect: aRegexString
+]
+
+{ #category : 'attacks' }
+CwAttack class >> onMaps [
+	"Instructions that the server follows for each element of an array."
+
+	| echo |
+	echo := '["push",["pipeline",0,["echo"],[[[1,2,3]]]]]'.
+	^ {
+		  (self mapWith: '[],[]' expect: 'Invalid empty mapper').
+		  (self mapWith: '[],[["export",-1]]' expect: 'cannot refer to exports').
+		  (self mapWith: '[],[["promise",-1]]' expect: 'cannot refer to exports').
+		  (self mapWith: '[],[["pipeline",1]]' expect: 'no such entry').
+		  (self mapWith: '[],[["pipeline",-1]]' expect: 'no such entry').
+		  (self mapWith: '[],[["evaluate","1+1"],1]' expect: 'unknown special value').
+		  (self mapWith: '[["import",0]],[["pipeline",-1,["secret"],[]]]' expect: 'is not a function').
+		  (self mapWith: '[],[["pipeline",0,["class"]]]' expect: '\["undefined"\]').
+		  (self mapWith: '[],[["remap",0,[],[["import",-1]],[1]]]' expect: 'no such entry').
+		  (self end: 'map over nothing' with: { '["push",["remap",99,[],[],[1]]]' } expect: 'no such entry').
+		  (self
+			   end: 'map without instructions'
+			   with: {
+					   echo.
+					   '["push",["remap",1,[],[]]]' }
+			   expect: 'unknown special value').
+		  (self
+			   end: 'map with instructions that are no array'
+			   with: {
+					   echo.
+					   '["push",["remap",1,[],[],"x"]]' }
+			   expect: 'unknown special value').
+		  (self
+			   end: 'map with a strange capture'
+			   with: {
+					   echo.
+					   '["push",["remap",1,[],[["pipeline",0]],[1]]]' }
+			   expect: 'unknown map capture').
+		  (self
+			   end: 'map with a capture that does not exist'
+			   with: {
+					   echo.
+					   '["push",["remap",1,[],[["import",0],["import",99]],[1]]]' }
+			   expect: 'no such entry').
+		  (self
+			   end: 'map that grows'
+			   with: { echo } , ((1 to: 12) collect: [ :each |
+					    '["push",["remap",{1},[],[],[[[["pipeline",0],["pipeline",0],["pipeline",0],["pipeline",0]]]]]]' format: { each } ])
+				   , { '["pull",13]' }
+			   expect: 'too much work').
+		  (self
+			   end: 'long text for each element'
+			   with: {
+					   ('["push",["pipeline",0,["echo"],[[[{1}]]]]]' format: { (',' join: (Array new: 1000 withAll: '1')) }).
+					   ('["push",["remap",1,[],[],["{1}"]]]' format: { (String new: 10000 withAll: $a) }).
+					   '["pull",2]' }
+			   expect: 'too much work') }
 ]
 
 { #category : 'attacks' }

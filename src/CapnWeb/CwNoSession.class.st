@@ -36,6 +36,12 @@ CwNoSession >> exportStub: aCwHook [
 	self refuseReference: 'Cannot serialize RPC stubs without an RPC session.' of: aCwHook
 ]
 
+{ #category : 'exporting' }
+CwNoSession >> importIdOf: aCwHook [
+
+	^ nil
+]
+
 { #category : 'importing' }
 CwNoSession >> importPromise: anInteger [
 

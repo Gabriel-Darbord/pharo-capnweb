@@ -53,6 +53,13 @@ CwErrorHook >> getPath: anArray [
 ]
 
 { #category : 'calling' }
+CwErrorHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+
+	aCwPayload release.
+	^ self dup
+]
+
+{ #category : 'calling' }
 CwErrorHook >> pull [
 
 	^ CwDeferred rejected: error

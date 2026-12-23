@@ -58,6 +58,12 @@ CwImportHook >> importIdFor: aCwSession [
 ]
 
 { #category : 'calling' }
+CwImportHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+
+	^ self protect: [ import mapPath: anArray captures: aCwPayload instructions: anotherArray ] releasing: aCwPayload
+]
+
+{ #category : 'calling' }
 CwImportHook >> pull [
 
 	^ import pull

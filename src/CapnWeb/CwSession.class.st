@@ -332,6 +332,13 @@ CwSession >> importCount [
 	^ imports size
 ]
 
+{ #category : 'exporting' }
+CwSession >> importIdOf: aCwHook [
+	"Answer the number under which the other side knows aCwHook already, or nil."
+
+	^ aCwHook importIdFor: self
+]
+
 { #category : 'importing' }
 CwSession >> importPromise: anInteger [
 	"The other side sent me a result that it does not have yet. It will follow."
@@ -418,6 +425,23 @@ CwSession >> main: anObject [
 	import := CwImport session: self id: 0.
 	imports at: 0 put: import.
 	remoteMain := CwStub hook: (CwMainHook on: import)
+]
+
+{ #category : 'calling' }
+CwSession >> mapImport: anInteger path: anArray captures: aCwPayload instructions: anotherArray [
+	"Let the other side follow the instructions, and answer a hook for the result."
+
+	abortReason ifNotNil: [ abortReason copy signal ].
+	self send: {
+			'push'.
+			{
+				'remap'.
+				anInteger.
+				anArray.
+				((CwSerializer for: self) writeCaptures: aCwPayload hooks).
+				anotherArray } }.
+	aCwPayload release.
+	^ self nextResult
 ]
 
 { #category : 'references' }

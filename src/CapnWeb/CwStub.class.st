@@ -99,7 +99,9 @@ CwStub >> callPath: aPath withArguments: anArray [
 
 	| arguments |
 	arguments := CwPayload copying: anArray asArray.
-	^ CwTurn do: [ CwPromise hook: (self liveHook callPath: aPath with: arguments) ]
+	^ CwPromise hook: (CwCurrentRecorder value
+			   ifNil: [ CwTurn do: [ self liveHook callPath: aPath with: arguments ] ]
+			   ifNotNil: [ :recorder | recorder call: self liveHook path: aPath with: arguments ])
 ]
 
 { #category : 'references' }
@@ -134,6 +136,17 @@ CwStub >> liveHook [
 	^ hook isReleased
 		  ifTrue: [ CwErrorHook released ]
 		  ifFalse: [ hook ]
+]
+
+{ #category : 'calling' }
+CwStub >> map: aBlock [
+	"Answer a promise for what aBlock makes of my value: for an array, of each of its elements. null and undefined stay as they are.
+
+		(api call: 'users') map: [ :user | api call: 'photoOf' with: user / 'id' ]
+
+	aBlock runs once, now, with a promise for an element that does not exist. The other side repeats the calls that aBlock made, for each element. So aBlock can call, take properties, build arrays and dictionaries, and use `map:` again. It cannot wait for a result, or decide something by it."
+
+	^ CwPromise hook: (CwRecorder new map: self liveHook path: self path with: aBlock)
 ]
 
 { #category : 'references' }

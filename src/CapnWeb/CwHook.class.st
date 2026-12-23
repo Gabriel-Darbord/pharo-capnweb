@@ -68,6 +68,13 @@ CwHook >> isReleased [
 	^ isReleased
 ]
 
+{ #category : 'calling' }
+CwHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+	"Follow the instructions of a `CwRecorder` for what stands at the path, and answer a hook for the result. The references of aCwPayload are what the instructions use from elsewhere. The payload is mine from now on."
+
+	^ self subclassResponsibility
+]
+
 { #category : 'private' }
 CwHook >> notAFunction: anArray [
 	"The words of the JavaScript library."
@@ -76,6 +83,13 @@ CwHook >> notAFunction: anArray [
 			  out nextPut: $'.
 			  anArray do: [ :each | out nextPutAll: each asString ] separatedBy: [ out nextPut: $. ].
 			  out nextPutAll: ''' is not a function.' ]
+]
+
+{ #category : 'references' }
+CwHook >> numberFor: aCwRecorder [
+	"Answer my number in the instructions of aCwRecorder, if I am one of its placeholders, or nil."
+
+	^ nil
 ]
 
 { #category : 'private' }

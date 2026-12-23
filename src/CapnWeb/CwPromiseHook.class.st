@@ -78,6 +78,15 @@ CwPromiseHook >> getPath: anArray [
 ]
 
 { #category : 'calling' }
+CwPromiseHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+
+	^ self
+		  protect: [
+		  self chain: [ :hook | hook mapPath: anArray captures: aCwPayload instructions: anotherArray ] orElse: [ aCwPayload release ] ]
+		  releasing: aCwPayload
+]
+
+{ #category : 'calling' }
 CwPromiseHook >> pull [
 
 	| result |

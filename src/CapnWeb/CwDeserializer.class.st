@@ -46,7 +46,7 @@ CwDeserializer class >> readers [
 				             #( 'undefined' #readUndefined: 'inf' #readInfinity: '-inf' #readNegativeInfinity: 'nan' #readNaN: 'bigint'
 				                #readBigInt: 'date' #readDate: 'bytes' #readBytes: 'regexp' #readRegExp: 'url' #readUrl: 'set' #readSet:
 				                'map' #readMap: 'error' #readError: 'headers' #readHeaders: 'request' #readRequest: 'response' #readResponse:
-				                'import' #readImport: 'pipeline' #readPipeline: 'export' #readExport: 'promise' #readPromise: ) ]
+				                'import' #readImport: 'pipeline' #readPipeline: 'export' #readExport: 'promise' #readPromise: 'remap' #readRemap: ) ]
 ]
 
 { #category : 'private' }
@@ -90,6 +90,16 @@ CwDeserializer >> base64At: anInteger of: anArray [
 ]
 
 { #category : 'private' }
+CwDeserializer >> capturesFrom: anArray [
+	"Answer a payload with the references that the instructions of a `map:` use."
+
+	| captures |
+	captures := CwPayload new.
+	[ anArray do: [ :each | captures addHook: (self hookOfCapture: each) ] ] ifCurtailed: [ captures release ].
+	^ captures
+]
+
+{ #category : 'private' }
 CwDeserializer >> check: anArray hasSize: anInteger [
 
 	anArray size = anInteger ifFalse: [ self refuseExpression: anArray ]
@@ -109,6 +119,17 @@ CwDeserializer >> headersFrom: aCollectionOfPairs [
 			 each isArray and: [ each size = 2 and: [ each allSatisfy: [ :part | part isString ] ] ] ] ]) ifFalse: [
 		CwError typeError: 'Request headers must be serialized as an array of pairs.' ].
 	^ CwHeaders withPairs: aCollectionOfPairs
+]
+
+{ #category : 'private' }
+CwDeserializer >> hookOfCapture: anObject [
+
+	| kind |
+	(anObject isArray and: [ anObject size = 2 and: [ anObject second isInteger ] ]) ifTrue: [
+			kind := anObject first.
+			kind = 'import' ifTrue: [ ^ (importer exportAt: anObject second) dup ].
+			kind = 'export' ifTrue: [ ^ importer importStub: anObject second ] ].
+	CwError typeError: 'unknown map capture: ' , ((CwJsonWriter write: anObject) truncateTo: 1000)
 ]
 
 { #category : 'private' }
@@ -310,6 +331,19 @@ CwDeserializer >> readRegExp: anArray [
 	anArray size = 2 ifTrue: [ ^ CwRegExp source: (self stringAt: 2 of: anArray) ].
 	self check: anArray hasSize: 3.
 	^ CwRegExp source: (self stringAt: 2 of: anArray) flags: (self stringAt: 3 of: anArray)
+]
+
+{ #category : 'reading - references' }
+CwDeserializer >> readRemap: anArray [
+	"`['remap', id, path, captures, instructions]`: a `map:` of the other side."
+
+	| hook path instructions |
+	self check: anArray hasSize: 5.
+	self checkPlaceForPromise.
+	hook := importer exportAt: (self idAt: 2 of: anArray).
+	path := self pathAt: 3 of: anArray.
+	instructions := self arrayAt: 5 of: anArray.
+	^ self addPromise: (hook mapPath: path captures: (self capturesFrom: (self arrayAt: 4 of: anArray)) instructions: instructions)
 ]
 
 { #category : 'reading' }

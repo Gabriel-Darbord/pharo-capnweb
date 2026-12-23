@@ -194,7 +194,7 @@ CwSerializer >> visitPromise: aCwPromise [
 	| hook path |
 	hook := aCwPromise liveHook.
 	path := aCwPromise path.
-	(hook importIdFor: exporter) ifNotNil: [ :id |
+	(exporter importIdOf: hook) ifNotNil: [ :id |
 			^ path
 				  ifEmpty: [
 						  {
@@ -284,7 +284,7 @@ CwSerializer >> visitStub: aCwStub [
 
 	| hook |
 	hook := aCwStub liveHook.
-	(hook importIdFor: exporter) ifNotNil: [ :id |
+	(exporter importIdOf: hook) ifNotNil: [ :id |
 			^ {
 				  'import'.
 				  id } ].
@@ -322,4 +322,23 @@ CwSerializer >> write: anObject [
 	"Answer the expression for anObject. If it cannot be sent, take back the numbers that I gave out, and signal the error."
 
 	^ [ self visit: anObject ] ifCurtailed: [ exporter unexport: exports ]
+]
+
+{ #category : 'writing' }
+CwSerializer >> writeCaptures: aCollectionOfHooks [
+	"Answer the expressions for what the instructions of a `map:` use from elsewhere. The hooks stay with who gave them."
+
+	^ [
+		  aCollectionOfHooks
+			  collect: [ :each |
+				  (exporter importIdOf: each)
+					  ifNotNil: [ :id |
+						  {
+							  'import'.
+							  id } ]
+					  ifNil: [
+						  {
+							  'export'.
+							  (self exported: (exporter exportStub: each dup)) } ] ]
+			  as: Array ] ifCurtailed: [ exporter unexport: exports ]
 ]

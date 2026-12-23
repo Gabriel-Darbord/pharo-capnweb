@@ -56,6 +56,15 @@ CwTargetHook >> getPath: anArray [
 ]
 
 { #category : 'calling' }
+CwTargetHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
+	"I am one element, if the path is empty."
+
+	| element |
+	element := anArray ifEmpty: [ CwValueHook payload: (CwPayload new adopt: self dup) ] ifNotEmpty: [ self getPath: anArray ].
+	^ [ element mapPath: #(  ) captures: aCwPayload instructions: anotherArray ] ensure: [ element release ]
+]
+
+{ #category : 'calling' }
 CwTargetHook >> pull [
 
 	^ CwDeferred rejected: (CwError message: 'Tried to resolve a non-promise stub.')
