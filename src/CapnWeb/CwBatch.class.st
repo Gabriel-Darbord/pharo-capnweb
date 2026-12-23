@@ -48,6 +48,13 @@ CwBatch >> messagesIn: aString [
 ]
 
 { #category : 'sending' }
+CwBatch >> newFlow [
+	"Nobody can answer before the batch is over."
+
+	^ CwBatchFlow new
+]
+
+{ #category : 'sending' }
 CwBatch >> send: aString [
 	"What comes after the text went out is lost. The other side hears of it in no other way."
 

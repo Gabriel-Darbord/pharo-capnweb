@@ -134,6 +134,12 @@ CwWebSocketTransport >> lostError [
 	^ CwError message: 'Peer closed WebSocket: 1006 '
 ]
 
+{ #category : 'sending' }
+CwWebSocketTransport >> newFlow [
+
+	^ CwFlowController new
+]
+
 { #category : 'private' }
 CwWebSocketTransport >> peerClosed: aZnWebSocketFrame [
 	"Send the same code back, as the standard wants."

@@ -63,6 +63,12 @@ CwImportHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray
 	^ self protect: [ import mapPath: anArray captures: aCwPayload instructions: anotherArray ] releasing: aCwPayload
 ]
 
+{ #category : 'streams' }
+CwImportHook >> newFlow [
+
+	^ import newFlow
+]
+
 { #category : 'calling' }
 CwImportHook >> pull [
 
@@ -73,6 +79,16 @@ CwImportHook >> pull [
 CwImportHook >> releaseOnce [
 
 	import release
+]
+
+{ #category : 'streams' }
+CwImportHook >> streamPath: anArray with: aCwPayload [
+
+	^ [ import streamPath: anArray with: aCwPayload ]
+		  on: Error
+		  do: [ :error |
+				  aCwPayload release.
+				  CwWrite result: (CwDeferred rejected: error asCapnWebError) size: 0 ]
 ]
 
 { #category : 'references' }

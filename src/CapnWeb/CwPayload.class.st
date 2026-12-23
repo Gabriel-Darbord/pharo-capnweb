@@ -12,7 +12,8 @@ Class {
 		'value',
 		'promises',
 		'completion',
-		'hooks'
+		'hooks',
+		'holdings'
 	],
 	#category : 'CapnWeb-Messages',
 	#package : 'CapnWeb',
@@ -108,6 +109,20 @@ CwPayload >> hasReferences [
 	^ hooks isNotEmpty
 ]
 
+{ #category : 'references' }
+CwPayload >> hold: aCwHolding [
+	"I need the memory of aCwHolding until I am released."
+
+	holdings add: aCwHolding.
+	aCwHolding retain
+]
+
+{ #category : 'accessing' }
+CwPayload >> holdings [
+
+	^ holdings
+]
+
 { #category : 'testing' }
 CwPayload >> holds: aCwHook [
 
@@ -125,7 +140,8 @@ CwPayload >> initialize [
 
 	super initialize.
 	hooks := OrderedCollection new.
-	promises := OrderedCollection new
+	promises := OrderedCollection new.
+	holdings := OrderedCollection new
 ]
 
 { #category : 'testing' }
@@ -133,6 +149,14 @@ CwPayload >> isComplete [
 	"Answer whether no result is missing in my value."
 
 	^ promises isEmpty
+]
+
+{ #category : 'references' }
+CwPayload >> letGo [
+	"My value belongs to the application now, and does not count any longer as waiting."
+
+	holdings do: [ :each | each release ].
+	holdings removeAll
 ]
 
 { #category : 'references' }
@@ -159,24 +183,35 @@ CwPayload >> promises [
 
 { #category : 'private' }
 CwPayload >> put: aCwPayload at: aCwMissingPart [
-	"aCwPayload belongs to the promise, which others may use too. So I take a copy."
+	"aCwPayload belongs to the promise, which others may use too. So I take a copy. A promise whose result holds no reference has done its work, and I need it no longer."
 
 	[
 		| copy |
 		copy := aCwPayload duplicate.
 		hooks addAll: copy hooks.
-		aCwMissingPart put: copy value ]
+		holdings addAll: copy holdings.
+		aCwMissingPart put: copy value.
+		copy hasReferences ifFalse: [ self releaseHook: aCwMissingPart hook ] ]
 		on: CwError
 		do: [ :error | completion reject: error ]
 ]
 
 { #category : 'references' }
 CwPayload >> release [
-	"Give back all the references in my value."
+	"Give back all the references in my value. Who still waits for a missing part gets an error."
 
 	CwTurn do: [
 			hooks do: [ :each | each release ].
-			hooks removeAll ]
+			hooks removeAll.
+			self letGo.
+			completion ifNotNil: [ completion reject: (CwError message: 'RPC was canceled because the RpcPromise was disposed.') ] ]
+]
+
+{ #category : 'private' }
+CwPayload >> releaseHook: aCwHook [
+
+	hooks remove: aCwHook ifAbsent: [ ^ self ].
+	aCwHook release
 ]
 
 { #category : 'references' }

@@ -40,7 +40,19 @@ CwErrorCopier >> visitPromise: aCwPromise [
 ]
 
 { #category : 'visiting' }
+CwErrorCopier >> visitReadable: aCwReadableStream [
+
+	self refuseReference
+]
+
+{ #category : 'visiting' }
 CwErrorCopier >> visitStub: aCwStub [
+
+	self refuseReference
+]
+
+{ #category : 'visiting' }
+CwErrorCopier >> visitWritable: aCwWritableStream [
 
 	self refuseReference
 ]

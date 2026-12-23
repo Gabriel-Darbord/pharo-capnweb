@@ -16,7 +16,8 @@ Class {
 		'payload',
 		'arguments',
 		'isAnswer',
-		'isMetered'
+		'isMetered',
+		'copiedSize'
 	],
 	#category : 'CapnWeb-Messages',
 	#package : 'CapnWeb',
@@ -37,7 +38,9 @@ CwCopier >> copy: anObject [
 
 	payload := CwPayload new.
 	placer := [ :key :value | payload value: value ].
-	[ payload value: (self visit: anObject) ] ifCurtailed: [ payload release ].
+	[
+		payload value: (self visit: anObject).
+		self holdCopied ] ifCurtailed: [ payload release ].
 	^ payload
 ]
 
@@ -51,7 +54,19 @@ CwCopier >> copyAnswer: anObject arguments: aCwPayload [
 ]
 
 { #category : 'private' }
+CwCopier >> holdCopied [
+	"What I copy for the other side takes memory, as the message did from which it comes."
+
+	| holding |
+	copiedSize = 0 ifTrue: [ ^ self ].
+	holding := CwTurn executor newHolding.
+	payload hold: holding.
+	holding add: copiedSize
+]
+
+{ #category : 'private' }
 CwCopier >> hookOf: aCwStub [
+	"Answer a reference for the payload."
 
 	^ CwTurn do: [
 			  | hook |
@@ -66,7 +81,8 @@ CwCopier >> initialize [
 
 	super initialize.
 	isAnswer := false.
-	isMetered := false
+	isMetered := false.
+	copiedSize := 0
 ]
 
 { #category : 'accessing' }
@@ -102,12 +118,14 @@ CwCopier >> signalTooDeep [
 { #category : 'private' }
 CwCopier >> spendFor: aCollection [
 
-	isMetered ifTrue: [ CwTurn executor spend: aCollection size // 16 ]
+	isMetered ifFalse: [ ^ self ].
+	copiedSize := copiedSize + aCollection size.
+	CwTurn executor spend: aCollection size // 16
 ]
 
 { #category : 'private' }
 CwCopier >> takes: aCwStub [
-	"Answer whether the hook of aCwStub goes over to the caller. It can go only once."
+	"Answer whether its hook goes over to the caller. It can go only once."
 
 	| hook |
 	isAnswer ifFalse: [ ^ false ].
@@ -130,8 +148,10 @@ CwCopier >> visitBigInt: aCwBigInt [
 
 { #category : 'visiting' }
 CwCopier >> visitBlob: aCwBlob [
+	"The bytes of a blob never change, so there is no need for a copy. They stay in memory because of me, though."
 
 	placer ifNil: [ CwError typeError: ('Cannot serialize a Blob as {1}.' format: { place }) ].
+	isMetered ifTrue: [ copiedSize := copiedSize + aCwBlob size ].
 	^ aCwBlob
 ]
 
@@ -142,10 +162,11 @@ CwCopier >> visitBlock: aBlock [
 ]
 
 { #category : 'private' }
-CwCopier >> visitBody: anObject [
+CwCopier >> visitBody: aBody [
 
-	(anObject isNil or: [ anObject isString or: [ anObject isKindOf: ByteArray ] ]) ifFalse: [ self refuse: anObject ].
-	^ self visit: anObject as: 'a body'
+	(aBody isNil or: [ aBody isString or: [ (aBody isKindOf: ByteArray) or: [ aBody isKindOf: CwReadableStream ] ] ]) ifFalse: [
+		self refuse: aBody ].
+	^ self visit: aBody as: 'a body'
 ]
 
 { #category : 'visiting' }
@@ -273,6 +294,16 @@ CwCopier >> visitProperty: anObject at: aString placer: aBlock [
 ]
 
 { #category : 'visiting' }
+CwCopier >> visitReadable: aCwReadableStream [
+	"There is only one of it, which goes from hand to hand."
+
+	isMetered ifTrue: [ CwError signal: 'Can''t copy a ReadableStream.' ].
+	aCwReadableStream isStarted ifTrue: [ CwError typeError: 'Cannot serialize a ReadableStream that was read or sent already.' ].
+	payload addHook: (CwTurn do: [ CwReadableHook on: aCwReadableStream ]).
+	^ aCwReadableStream
+]
+
+{ #category : 'visiting' }
 CwCopier >> visitRegExp: aCwRegExp [
 
 	^ aCwRegExp
@@ -339,4 +370,16 @@ CwCopier >> visitUrl: aCwUrl [
 	^ aCwUrl isAbsolute
 		  ifTrue: [ aCwUrl ]
 		  ifFalse: [ CwError typeError: 'Invalid URL. A URL without a scheme cannot be sent.' ]
+]
+
+{ #category : 'visiting' }
+CwCopier >> visitWritable: aCwWritableStream [
+	"It goes to the other side for good: when nobody holds it there, it is aborted."
+
+	| hook |
+	hook := aCwWritableStream liveHook.
+	hook isReleased ifTrue: [ CwError typeError: 'Cannot serialize a WritableStream that was closed or sent already.' ].
+	^ CwWritableStream hook: (payload addHook: (isMetered
+				    ifTrue: [ hook dup ]
+				    ifFalse: [ hook ]))
 ]

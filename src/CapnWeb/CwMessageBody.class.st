@@ -46,8 +46,9 @@ CwMessageBody >> body: anObject [
 
 { #category : 'accessing' }
 CwMessageBody >> contents [
-	"Answer all the bytes of the body. If it is a stream, this waits for the end of it, and works once."
+	"Answer all the bytes of the body. If it is a stream, this waits for the end of it, and keeps the bytes."
 
+	(body isKindOf: CwReadableStream) ifTrue: [ body := body bytes ].
 	body ifNil: [ ^ #[  ] ].
 	^ body isString
 		  ifTrue: [ body utf8Encoded ]

@@ -138,6 +138,16 @@ CwDeferred >> wait: aDurationOrNil [
 	^ self isSettled
 ]
 
+{ #category : 'waiting' }
+CwDeferred >> waitForStream [
+	"Let the current process wait for a stream to go on, and answer my result or signal my error. A call that waits for a stream which moves is not late."
+
+	self wait: nil.
+	self isRejected ifTrue: [ value copy signal ].
+	CwCurrentActivity value ifNotNil: [ :activity | activity renew ].
+	^ value
+]
+
 { #category : 'private' }
 CwDeferred >> waitInPlainProcess: aDurationOrNil [
 

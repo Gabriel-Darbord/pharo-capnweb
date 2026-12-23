@@ -28,8 +28,10 @@ CwInstructionReader >> read: anExpression into: aCwPayload placer: aBlock place:
 
 { #category : 'private' }
 CwInstructionReader >> spendFor: aCollection [
+	"A copy takes time and memory."
 
-	CwTurn executor spend: aCollection size // 16
+	CwTurn executor spend: aCollection size // 16.
+	importer holding add: aCollection size
 ]
 
 { #category : 'private' }

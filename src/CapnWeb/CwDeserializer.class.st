@@ -46,7 +46,8 @@ CwDeserializer class >> readers [
 				             #( 'undefined' #readUndefined: 'inf' #readInfinity: '-inf' #readNegativeInfinity: 'nan' #readNaN: 'bigint'
 				                #readBigInt: 'date' #readDate: 'bytes' #readBytes: 'regexp' #readRegExp: 'url' #readUrl: 'set' #readSet:
 				                'map' #readMap: 'error' #readError: 'headers' #readHeaders: 'request' #readRequest: 'response' #readResponse:
-				                'import' #readImport: 'pipeline' #readPipeline: 'export' #readExport: 'promise' #readPromise: 'remap' #readRemap: ) ]
+				                'import' #readImport: 'pipeline' #readPipeline: 'export' #readExport: 'promise' #readPromise: 'remap' #readRemap:
+				                'writable' #readWritable: 'readable' #readReadable: 'blob' #readBlob: ) ]
 ]
 
 { #category : 'private' }
@@ -146,7 +147,8 @@ CwDeserializer >> idAt: anInteger of: anArray [
 CwDeserializer >> importer: aSession [
 
 	importer := aSession.
-	limits := aSession limits
+	limits := aSession limits.
+	aSession holding ifNotNil: [ :holding | payload hold: holding ]
 ]
 
 { #category : 'initialization' }
@@ -205,12 +207,26 @@ CwDeserializer >> readBigInt: anArray [
 		  ifFalse: [ integer ]
 ]
 
+{ #category : 'reading - references' }
+CwDeserializer >> readBlob: anArray [
+	"`['blob', type, ['readable', id]]`: the blob is there when the pipe is at its end."
+
+	| type content |
+	self check: anArray hasSize: 3.
+	type := self stringAt: 2 of: anArray.
+	content := anArray third.
+	(content isArray and: [ content size = 2 and: [ content first = 'readable' ] ]) ifFalse: [
+		CwError typeError: 'Blob content must be serialized as a ReadableStream.' ].
+	self checkPlaceForPromise.
+	^ self addPromise: (CwBlobCollector collect: (importer claimPipe: (self idAt: 2 of: content)) type: type)
+]
+
 { #category : 'private' }
 CwDeserializer >> readBody: anExpression of: aString [
 
 	| body |
 	body := self visit: anExpression as: 'a body'.
-	(body isNil or: [ body isString or: [ body isKindOf: ByteArray ] ]) ifFalse: [
+	(body isNil or: [ body isString or: [ (body isKindOf: ByteArray) or: [ body isKindOf: CwReadableStream ] ] ]) ifFalse: [
 		CwError typeError: aString , ' body must be of type ReadableStream.' ].
 	^ body
 ]
@@ -325,6 +341,15 @@ CwDeserializer >> readPropertiesOf: aCwError from: anArray [
 			aCwError propertyAt: key put: (self visit: value at: key placer: putter) ] ]
 ]
 
+{ #category : 'reading - references' }
+CwDeserializer >> readReadable: anArray [
+
+	| stream |
+	stream := CwReadableStream source: (importer claimPipe: (self idAt: 2 of: anArray)).
+	payload addHook: (CwReadableHook on: stream).
+	^ stream
+]
+
 { #category : 'reading - plain' }
 CwDeserializer >> readRegExp: anArray [
 
@@ -354,6 +379,7 @@ CwDeserializer >> readRequest: anArray [
 	request := CwRequest url: (self stringAt: 2 of: anArray).
 	settings := anArray third.
 	(self isObject: settings) ifFalse: [ self refuseExpression: anArray ].
+	(settings includesKey: 'signal') ifTrue: [ CwError typeError: 'A Request with a signal cannot be read: Pharo has no AbortSignal.' ].
 	settings keysAndValuesDo: [ :key :value |
 		(#( 'method' 'headers' 'body' 'duplex' ) includes: key) ifFalse: [ request optionAt: key put: value ] ].
 	request method: (self stringSetting: 'method' of: settings default: 'GET').
@@ -401,6 +427,12 @@ CwDeserializer >> readUrl: anArray [
 	url := CwUrl text: (self stringAt: 2 of: anArray).
 	url isAbsolute ifFalse: [ CwError typeError: 'Invalid URL' ].
 	^ url
+]
+
+{ #category : 'reading - references' }
+CwDeserializer >> readWritable: anArray [
+
+	^ CwWritableStream hook: (payload addHook: (importer importStub: (self idAt: 2 of: anArray)))
 ]
 
 { #category : 'private' }

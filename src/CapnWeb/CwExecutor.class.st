@@ -24,7 +24,8 @@ Class {
 		'overflowBlock',
 		'isClosed',
 		'options',
-		'steps'
+		'steps',
+		'heldSize'
 	],
 	#classInstVars : [
 		'default'
@@ -102,6 +103,22 @@ CwExecutor >> errorFrom: anException [
 	^ options errorFrom: anException
 ]
 
+{ #category : 'limits' }
+CwExecutor >> heldSize [
+	"How many bytes or characters wait in memory for the other side."
+
+	^ heldSize
+]
+
+{ #category : 'limits' }
+CwExecutor >> hold: anInteger [
+	"Count bytes or characters that wait in memory for the other side."
+
+	heldSize := heldSize + anInteger.
+	heldSize > self limits maxWaitingBytes ifTrue: [
+		self overflow: ('More than {1} bytes wait in memory.' format: { self limits maxWaitingBytes }) ]
+]
+
 { #category : 'initialization' }
 CwExecutor >> initialize [
 
@@ -110,6 +127,7 @@ CwExecutor >> initialize [
 	queue := OrderedCollection new.
 	waitingCount := 0.
 	steps := 0.
+	heldSize := 0.
 	isClosed := false.
 	overflowBlock := [ :error |  ]
 ]
@@ -118,6 +136,12 @@ CwExecutor >> initialize [
 CwExecutor >> isIdle [
 
 	^ running isNil and: [ queue isEmpty ]
+]
+
+{ #category : 'limits' }
+CwExecutor >> letGo: anInteger [
+
+	heldSize := heldSize - anInteger
 ]
 
 { #category : 'accessing' }
@@ -131,6 +155,15 @@ CwExecutor >> messageArrived [
 	"Each message of the other side may cause some work, but not without end."
 
 	steps := 0
+]
+
+{ #category : 'limits' }
+CwExecutor >> newHolding [
+	"Answer an object that counts some memory for me."
+
+	^ CwHolding new
+		  executor: self;
+		  yourself
 ]
 
 { #category : 'accessing' }

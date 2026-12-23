@@ -3,7 +3,7 @@ I follow the instructions that a `CwRecorder` of the other side wrote, once for 
 
 	(CwMapping captures: aCwPayload instructions: anArray) map: #(1 2 3)
 
-I answer the `result` as a `CwPayload`. `variables` holds a hook for the element and for the result of each instruction. The `captures` came with the instructions, as the references of a payload.
+I answer the `result` as a `CwPayload`. `variables` holds a hook for the element and for the result of each instruction. The `captures` came with the instructions, as the references of a payload. `holding` counts the memory of what I write.
 
 For `CwInstructionReader` I take the place of the session: a number in an instruction is one of my variables, or one of my captures if it is negative.
 "
@@ -14,7 +14,8 @@ Class {
 		'captures',
 		'instructions',
 		'variables',
-		'result'
+		'result',
+		'holding'
 	],
 	#category : 'CapnWeb-Mapping',
 	#package : 'CapnWeb',
@@ -54,6 +55,12 @@ CwMapping >> captures: aCwPayload instructions: anArray [
 ]
 
 { #category : 'importing' }
+CwMapping >> claimPipe: anInteger [
+
+	CwError signal: 'A mapper function cannot use pipe readables.'
+]
+
+{ #category : 'importing' }
 CwMapping >> exportAt: anInteger [
 
 	| hooks index |
@@ -65,6 +72,12 @@ CwMapping >> exportAt: anInteger [
 				hooks := variables.
 				index := anInteger + 1 ].
 	^ hooks at: index ifAbsent: [ CwError signal: 'no such entry on exports table: ' , anInteger asString ]
+]
+
+{ #category : 'accessing' }
+CwMapping >> holding [
+
+	^ holding
 ]
 
 { #category : 'importing' }
@@ -83,7 +96,10 @@ CwMapping >> importStub: anInteger [
 CwMapping >> initialize [
 
 	super initialize.
-	result := CwPayload new.
+	holding := CwTurn executor newHolding.
+	result := CwPayload new
+		          hold: holding;
+		          yourself.
 	variables := OrderedCollection new
 ]
 

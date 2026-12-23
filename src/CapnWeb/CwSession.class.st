@@ -30,7 +30,9 @@ Class {
 		'abortReason',
 		'isAborting',
 		'remoteMain',
-		'inputEnd'
+		'inputEnd',
+		'pumps',
+		'holding'
 	],
 	#classInstVars : [
 		'receivers'
@@ -65,7 +67,7 @@ CwSession class >> receivers [
 	^ receivers ifNil: [
 			  receivers := Dictionary newFromPairs:
 				               #( 'push' #receivePush: 'pull' #receivePull: 'resolve' #receiveResolve: 'reject' #receiveReject:
-				                  'release' #receiveRelease: 'abort' #receiveAbort: ) ]
+				                  'release' #receiveRelease: 'stream' #receiveStream: 'pipe' #receivePipe: 'abort' #receiveAbort: ) ]
 ]
 
 { #category : 'ending' }
@@ -112,15 +114,34 @@ CwSession >> addForeignImport: anInteger [
 	^ imports at: anInteger put: (CwImport session: self id: anInteger)
 ]
 
-{ #category : 'private' }
+{ #category : 'calling' }
+CwSession >> addImport [
+	"The other side gives the same number to what I just sent."
+
+	| import |
+	import := CwImport session: self id: nextImportId.
+	imports at: nextImportId put: import.
+	nextImportId := nextImportId + 1.
+	^ import
+]
+
+{ #category : 'receiving' }
 CwSession >> addPush: anArray [
 
 	| export |
 	anArray size < 2 ifTrue: [ self refuseMessage: anArray ].
 	export := CwExport hook: (CwValueHook payload: (self read: anArray second)).
-	self addExport: export at: nextPushId.
+	export holding: holding.
+	^ self addPushed: export
+]
+
+{ #category : 'receiving' }
+CwSession >> addPushed: aCwExport [
+	"Both sides count these numbers, so nobody has to tell the other one."
+
+	self addExport: aCwExport at: nextPushId.
 	nextPushId := nextPushId + 1.
-	^ export
+	^ aCwExport
 ]
 
 { #category : 'private' }
@@ -145,12 +166,12 @@ CwSession >> answer: aCwExport at: anInteger withError: aCwError [
 	self answered: aCwExport at: anInteger
 ]
 
-{ #category : 'private' }
+{ #category : 'answering' }
 CwSession >> answered: aCwExport at: anInteger [
 
 	(aCwExport isReleasedWhenSent and: [ exports includesKey: anInteger ]) ifTrue: [ self releaseExport: anInteger count: 1 ].
 	waitingAnswers := waitingAnswers - 1.
-	(waitingAnswers = 0 and: [ whenDrained isNotNil ]) ifTrue: [ whenDrained resolve: self ]
+	self checkDrained
 ]
 
 { #category : 'calling' }
@@ -169,6 +190,13 @@ CwSession >> callImport: anInteger path: anArray with: aCwPayload [
 				arguments } }.
 	aCwPayload release.
 	^ self nextResult
+]
+
+{ #category : 'ending' }
+CwSession >> checkDrained [
+
+	(waitingAnswers = 0 and: [ pumps isEmpty ]) ifFalse: [ ^ self ].
+	whenDrained ifNotNil: [ whenDrained resolve: self ]
 ]
 
 { #category : 'private' }
@@ -190,6 +218,14 @@ CwSession >> checkSizeOf: aString [
 		CwError typeError: ('Incoming message exceeds maximum size of {1} UTF-16 code units.' format: { self limits maxMessageSize }) ]
 ]
 
+{ #category : 'streams' }
+CwSession >> claimPipe: anInteger [
+	"Answer the pipe with that number, for the one who reads it."
+
+	^ (exports at: anInteger ifPresent: [ :export | export claimPipe ] ifAbsent: [ nil ]) ifNil: [
+		  CwError signal: ('Export {1} is not a pipe or its readable end was already consumed.' format: { anInteger }) ]
+]
+
 { #category : 'ending' }
 CwSession >> close [
 	"End the session because this side is done with it."
@@ -204,7 +240,7 @@ CwSession >> closed: aCwError [
 	self endWith: aCwError
 ]
 
-{ #category : 'private' }
+{ #category : 'ending' }
 CwSession >> endWith: aCwError [
 	"Forget everything, on both sides of the tables. The order is that of the JavaScript library: first the blocks that want to know, then the promises that wait, then the objects of this side."
 
@@ -217,14 +253,22 @@ CwSession >> endWith: aCwError [
 					transport abort: aCwError.
 					brokenCallbacks do: [ :each | each fire: aCwError ].
 					brokenCallbacks := OrderedCollection new.
+					pumps do: [ :each | each stop ].
+					pumps removeAll.
 					waiting := imports values.
-					held := exports associations.
+					held := exports values.
 					imports removeAll.
 					exports removeAll.
 					foreignImportCount := 0.
 					waiting do: [ :each | each failWith: aCwError ].
-					held do: [ :each | each value hook release ].
+					held do: [ :each | each endWith: aCwError ].
 					executor close ] ]
+]
+
+{ #category : 'streams' }
+CwSession >> errorFrom: anException [
+
+	^ executor errorFrom: anException
 ]
 
 { #category : 'exporting' }
@@ -315,6 +359,26 @@ CwSession >> handle: anObject [
 	self perform: receiver with: anObject
 ]
 
+{ #category : 'receiving' }
+CwSession >> handle: anObject ofSize: anInteger [
+	"The message counts as long as something needs a part of it."
+
+	holding := executor newHolding.
+	holding retain.
+	[
+		holding add: anInteger.
+		self handle: anObject ] ensure: [
+			holding release.
+			holding := nil ]
+]
+
+{ #category : 'accessing' }
+CwSession >> holding [
+	"What counts the memory of the message that I handle now."
+
+	^ holding
+]
+
 { #category : 'private' }
 CwSession >> idIn: anArray [
 
@@ -369,6 +433,7 @@ CwSession >> initialize [
 	super initialize.
 	exports := Dictionary new.
 	imports := Dictionary new.
+	pumps := OrderedCollection new.
 	nextExportId := -1.
 	nextPushId := 1.
 	nextImportId := 1.
@@ -388,11 +453,12 @@ CwSession >> inputEnd [
 
 { #category : 'ending' }
 CwSession >> inputEnded: aCwError [
-	"The other side sends nothing more, but still reads. So a result of its side never comes: who waits for one gets aCwError."
+	"The other side sends nothing more, but still reads. So a result of its side never comes, and no chunk of a stream: who waits for one gets aCwError."
 
 	CwTurn for: executor do: [
 			inputEnd := aCwError.
-			imports valuesDo: [ :each | each inputEnded: aCwError ] ]
+			imports valuesDo: [ :each | each inputEnded: aCwError ].
+			exports valuesDo: [ :each | each inputEnded: aCwError ] ]
 ]
 
 { #category : 'testing' }
@@ -453,16 +519,19 @@ CwSession >> moveCallbacks: aCollection to: aCwHook [
 			each session == self ifFalse: [ brokenCallbacks remove: each ifAbsent: [ ] ] ]
 ]
 
-{ #category : 'private' }
-CwSession >> nextResult [
-	"Answer a hook for the result of the call that I just sent. The other side gives it the same number."
+{ #category : 'streams' }
+CwSession >> newFlow [
 
-	| import |
-	import := CwImport session: self id: nextImportId.
-	imports at: nextImportId put: import.
-	nextImportId := nextImportId + 1.
-	import bePromise.
-	^ CwImportHook on: import
+	^ transport newFlow
+]
+
+{ #category : 'calling' }
+CwSession >> nextResult [
+	"Answer a hook for the result of the call that I just sent."
+
+	^ CwImportHook on: (self addImport
+			   bePromise;
+			   yourself)
 ]
 
 { #category : 'initialization' }
@@ -479,6 +548,32 @@ CwSession >> pullImport: anInteger [
 	self send: {
 			'pull'.
 			anInteger }
+]
+
+{ #category : 'streams' }
+CwSession >> pumpEnded: aCwPump [
+
+	CwTurn for: executor do: [
+			pumps remove: aCwPump ifAbsent: [ ].
+			self checkDrained ]
+]
+
+{ #category : 'streams' }
+CwSession >> pumpFor: aCwReadableStream [
+	"Open a pipe to the other side for a stream of this one. The pump starts when the message with the number of the pipe is ready."
+
+	| pump |
+	abortReason ifNotNil: [ abortReason copy signal ].
+	pumps size >= self limits maxReferences ifTrue: [
+		CwError signal: ('More than {1} streams are open.' format: { self limits maxReferences }) ].
+	aCwReadableStream start.
+	self send: #( 'pipe' ).
+	pump := CwPump
+		        session: self
+		        id: nextImportId
+		        stream: aCwReadableStream
+		        writer: (CwWritableStream hook: (CwImportHook on: self addImport)).
+	^ pumps add: pump
 ]
 
 { #category : 'private' }
@@ -510,7 +605,7 @@ CwSession >> receive: aString [
 		| message |
 		self checkSizeOf: aString.
 		message := CwJsonReader parse: aString maxDepth: self limits maxJsonDepth.
-		CwTurn for: executor do: [ abortReason ifNil: [ self handle: message ] ] ]
+		CwTurn for: executor do: [ abortReason ifNil: [ self handle: message ofSize: aString size ] ] ]
 		on: Error
 		do: [ :error | self abort: error asCapnWebError ]
 ]
@@ -521,6 +616,17 @@ CwSession >> receiveAbort: anArray [
 
 	anArray size < 2 ifTrue: [ self refuseMessage: anArray ].
 	self endWith: (self readError: anArray second)
+]
+
+{ #category : 'receiving' }
+CwSession >> receivePipe: anArray [
+	"`['pipe']`: the other side wants to write a stream, and says later who reads it."
+
+	| pipe |
+	pipe := CwPipe new.
+	self addPushed: ((CwExport hook: (CwWritableHook on: pipe))
+			 pipe: pipe;
+			 yourself)
 ]
 
 { #category : 'receiving' }
@@ -570,6 +676,16 @@ CwSession >> receiveResolve: anArray [
 	imports at: id ifPresent: [ :import | import resolveWith: hook ] ifAbsent: [ hook release ]
 ]
 
+{ #category : 'receiving' }
+CwSession >> receiveStream: anArray [
+	"`['stream', expression]`: a call as `push` makes it, but its result goes out by itself, and then its number is free."
+
+	| id |
+	id := nextPushId.
+	(self addPush: anArray) beReleasedWhenSent.
+	self sendAnswerFor: id
+]
+
 { #category : 'private' }
 CwSession >> refuseMessage: anObject [
 
@@ -589,15 +705,17 @@ CwSession >> releaseExport: anInteger count: aCount [
 	export giveBack: aCount
 ]
 
-{ #category : 'references' }
+{ #category : 'calling' }
 CwSession >> releaseImport: anInteger count: aCount [
+	"If the count is 0, the other side forgot the number by itself."
 
 	imports removeKey: anInteger ifAbsent: [ ^ self ].
 	anInteger < 0 ifTrue: [ foreignImportCount := foreignImportCount - 1 ].
-	self send: {
-			'release'.
-			anInteger.
-			aCount }
+	aCount > 0 ifTrue: [
+			self send: {
+					'release'.
+					anInteger.
+					aCount } ]
 ]
 
 { #category : 'accessing' }
@@ -658,6 +776,29 @@ CwSession >> sendError: aCwError for: anInteger [
 			(self expressionForError: aCwError) }
 ]
 
+{ #category : 'streams' }
+CwSession >> streamImport: anInteger path: anArray with: aCwPayload [
+	"Call a method of a stream of the other side, and answer a `CwWrite`."
+
+	| arguments size hook result |
+	abortReason ifNotNil: [ abortReason copy signal ].
+	arguments := ((CwSerializer for: self) write: aCwPayload value) first.
+	size := self send: {
+			        'stream'.
+			        {
+				        'pipeline'.
+				        anInteger.
+				        anArray.
+				        arguments } }.
+	aCwPayload release.
+	hook := CwImportHook on: (self addImport
+			         beReleasedByPeer;
+			         yourself).
+	result := hook pull.
+	result whenSettled: [ hook release ].
+	^ CwWrite result: result size: size
+]
+
 { #category : 'initialization' }
 CwSession >> transport: anObject [
 
@@ -698,13 +839,13 @@ CwSession >> whenCaughtUp [
 			  result ]
 ]
 
-{ #category : 'answering' }
+{ #category : 'ending' }
 CwSession >> whenDrained [
-	"Answer a deferred that has a result once the other side got every result that it asked for."
+	"Answer a deferred that has a result once the other side got every result that it asked for, and the end of every stream."
 
 	^ CwTurn do: [
 			  whenDrained ifNil: [ whenDrained := CwDeferred new ].
-			  waitingAnswers = 0 ifTrue: [ whenDrained resolve: self ].
+			  self checkDrained.
 			  abortReason ifNotNil: [ whenDrained reject: abortReason ].
 			  whenDrained ]
 ]

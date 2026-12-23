@@ -88,6 +88,13 @@ CwActivity >> isOver [
 	^ isOver
 ]
 
+{ #category : 'waiting' }
+CwActivity >> renew [
+	"A stream moved on. So the call is not stuck, and gets its whole time again."
+
+	deadline ifNotNil: [ deadline := Time millisecondClockValue + executor callTimeout asMilliSeconds ]
+]
+
 { #category : 'private' }
 CwActivity >> run [
 	"This is the whole life of my process."
@@ -135,11 +142,11 @@ CwActivity >> takeTurn [
 
 { #category : 'ending' }
 CwActivity >> timeOut [
-	"I took too long. Say so to who waits for me, then stop my process. It may have blocks to run on its way out, so nobody waits for that."
+	"I took too long. Say so to who waits for me, then stop my process."
 
 	self failWith:
 		(CwError message: ('The call took longer than {1} seconds.' format: { (executor callTimeout asMilliSeconds / 1000.0) })).
-	[ process terminate ] forkAt: Processor userBackgroundPriority
+	CwTurn stop: process
 ]
 
 { #category : 'private' }

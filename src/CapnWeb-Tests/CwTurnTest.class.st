@@ -39,6 +39,35 @@ CwTurnTest >> testCallThatTakesTooLong [
 ]
 
 { #category : 'tests' }
+CwTurnTest >> testCallThatWaitsForSomethingElse [
+	"The call ends, wherever its process stands."
+
+	| mutex holder waits |
+	mutex := Mutex new.
+	holder := [ mutex critical: [ 10 seconds wait ] ] fork.
+	Processor yield.
+	waits := {
+		         [ Semaphore new wait ].
+		         [ mutex critical: [ ] ].
+		         [ SharedQueue new next ].
+		         [ [ true ] whileTrue: [ Processor yield ] ] }.
+	waits do: [ :each |
+			| executor failure |
+			executor := self executorWithTimeout: 30 milliSeconds.
+			CwTurn for: executor do: [
+					executor
+						perform: [
+								each value.
+								CwPayload empty ]
+						then: [ :payload | self fail ]
+						failing: [ :error | failure := error ] ].
+			self waitUntil: [ failure isNotNil and: [ executor isIdle ] ].
+			self assert: failure messageText equals: 'The call took longer than 0.03 seconds.'.
+			self assert: executor isIdle ].
+	holder terminate
+]
+
+{ #category : 'tests' }
 CwTurnTest >> testCallThatWaitsTooLong [
 	"To wait for a promise counts too."
 

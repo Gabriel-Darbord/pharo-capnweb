@@ -23,6 +23,13 @@ CwMissingPart class >> promise: aCwPromise placer: aBlock place: anObject [
 ]
 
 { #category : 'accessing' }
+CwMissingPart >> hook [
+	"The reference behind the promise."
+
+	^ promise liveHook
+]
+
+{ #category : 'accessing' }
 CwMissingPart >> promise: aCwPromise placer: aBlock place: anObject [
 
 	promise := aCwPromise.

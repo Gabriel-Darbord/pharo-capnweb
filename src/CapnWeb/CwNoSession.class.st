@@ -12,6 +12,12 @@ Class {
 	#tag : 'Messages'
 }
 
+{ #category : 'importing' }
+CwNoSession >> claimPipe: anInteger [
+
+	CwError signal: 'Cannot retrieve pipe readable without an RPC session.'
+]
+
 { #category : 'exporting' }
 CwNoSession >> errorToSend: aCwError [
 
@@ -34,6 +40,13 @@ CwNoSession >> exportPromise: aCwHook [
 CwNoSession >> exportStub: aCwHook [
 
 	self refuseReference: 'Cannot serialize RPC stubs without an RPC session.' of: aCwHook
+]
+
+{ #category : 'accessing' }
+CwNoSession >> holding [
+	"Nobody counts what a value takes."
+
+	^ nil
 ]
 
 { #category : 'exporting' }
@@ -71,6 +84,12 @@ CwNoSession >> limits [
 CwNoSession >> limits: aCwLimits [
 
 	limits := aCwLimits
+]
+
+{ #category : 'exporting' }
+CwNoSession >> pumpFor: aCwReadableStream [
+
+	CwError signal: 'Cannot create pipes without an RPC session.'
 ]
 
 { #category : 'private' }

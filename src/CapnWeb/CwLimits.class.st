@@ -8,7 +8,7 @@ I say how much the other side of a session may ask for. A peer that goes beyond 
 
 `maxDepth`, `maxBigIntDigits` and `maxMessageSize` are those of the JavaScript library, with the same defaults. A message is measured in UTF-16 units, as there.
 
-The others are mine. `maxReferences` is the number of entries in each table of a session, `maxWaitingCalls` the number of calls that came and are not finished, `callTimeout` the time that one call may take. `maxSteps` is the work that one message may cause inside of the library, `maxWaitingBytes` what may wait in memory for a slow reader. `batchTimeout` is the time that one HTTP request may take with all its calls, and `maxSilence` the time after which a silent WebSocket is asked whether somebody is still there.
+The others are mine. `maxReferences` is the number of entries in each table of a session, `maxWaitingCalls` the number of calls that came and are not finished, `callTimeout` the time that one call may take. `maxSteps` is the work that one message may cause inside of the library, `maxWaitingBytes` what a session may keep in memory for the other side: messages that a slow peer has not taken, chunks that nobody reads, blobs that are not complete, and the arguments of calls that are not finished. `batchTimeout` is the time that one HTTP request may take with all its calls, and `maxSilence` the time after which a silent WebSocket is asked whether somebody is still there.
 "
 Class {
 	#name : 'CwLimits',
@@ -44,6 +44,7 @@ CwLimits class >> unlimited [
 		  maxReferences: Float infinity;
 		  maxWaitingCalls: Float infinity;
 		  maxSteps: Float infinity;
+		  maxWaitingBytes: Float infinity;
 		  callTimeout: nil;
 		  yourself
 ]

@@ -30,6 +30,16 @@ CwBatchTest >> testAnswerOfTheBlock [
 ]
 
 { #category : 'tests' }
+CwBatchTest >> testBlobs [
+	"A blob goes and another one comes back, in one request."
+
+	| blob |
+	blob := CwBlob type: 'image/png' bytes: (ByteArray new: 300000 withAll: 7).
+	self assert: (self batch: [ :each | each call: 'echoBlob' with: blob ]) equals: blob.
+	self assert: self requestCount equals: 1
+]
+
+{ #category : 'tests' }
 CwBatchTest >> testCallAfterTheRequestFails [
 
 	self
@@ -124,6 +134,39 @@ CwBatchTest >> testSessionsEndWithTheRequest [
 	self assert: (self batch: [ :each | (each call: 'makeCounter' with: 4) / 'value' ]) equals: 4.
 	self waitUntil: [ delegate sessions isEmpty ].
 	self assertEmpty: delegate sessions
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testStreamAsArgument [
+
+	self connectTo: [ :in | in upToEnd ].
+	self assert: (self batch: [ :each | each value: (CwReadableStream chunks: (1 to: 200)) ]) equals: (1 to: 200) asArray.
+	self assert: self requestCount equals: 1
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testStreamAsResult [
+	"All chunks are in the answer, so the stream can be read later."
+
+	self connectTo: [ CwReadableStream chunks: (1 to: 200) ].
+	self assert: (self batch: [ :each | each value wait upToEnd ]) equals: (1 to: 200) asArray.
+	self assert: self requestCount equals: 1
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testStreamToTheClient [
+	"The server writes, although it cannot learn how fast the client is."
+
+	| written |
+	written := OrderedCollection new.
+	self connectTo: [ :out |
+			out
+				nextPut: 'one';
+				nextPut: 'two';
+				close.
+			'done' ].
+	self assert: (self batch: [ :each | each value: (CwWritableStream do: [ :chunk | written add: chunk ]) ]) equals: 'done'.
+	self assert: written asArray equals: #( 'one' 'two' )
 ]
 
 { #category : 'tests' }

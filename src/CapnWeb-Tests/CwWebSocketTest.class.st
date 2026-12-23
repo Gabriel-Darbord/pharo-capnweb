@@ -245,6 +245,35 @@ CwWebSocketTest >> testSlowPeer [
 ]
 
 { #category : 'tests' }
+CwWebSocketTest >> testStreamEndsWithTheConnection [
+	"Who reads learns that the rest is missing, and the source of the other side is stopped."
+
+	| isStopped result stream |
+	isStopped := false.
+	self connectTo: [
+		CwReadableStream chunksFrom: (Generator on: [ :out | [ [ out nextPut: 'chunk' ] repeat ] ensure: [ isStopped := true ] ]) ].
+	result := api value.
+	stream := self wait: result.
+	self assert: stream next equals: 'chunk'.
+	(server instVarNamed: 'transport') destroy.
+	self should: [ stream upToEnd ] fail: 'Error' with: 'Peer closed WebSocket\: 1006 '.
+	self waitUntil: [ isStopped ].
+	self assert: isStopped
+]
+
+{ #category : 'tests' }
+CwWebSocketTest >> testStreamsInBothDirections [
+
+	| bytes result |
+	bytes := (1 to: 500000) collect: [ :each | each \\ 256 ] as: ByteArray.
+	self connectTo: [ :in | CwReadableStream chunks: (in upToEnd collect: [ :each | each size ]) ].
+	result := api value: (CwReadableStream on: bytes readStream).
+	self assert: (self wait: result) upToEnd sum equals: 500000.
+	result release.
+	self assertNothingLeft
+]
+
+{ #category : 'tests' }
 CwWebSocketTest >> webSocketUrl [
 
 	^ 'ws' , (self url allButFirst: 4)

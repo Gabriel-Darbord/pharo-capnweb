@@ -6,7 +6,7 @@ I connect two sessions of the same image. Each side has one of me, and what one 
 	server := CwSession on: pair second main: CwTestTarget new options: CwOptions new.
 	pair first session: client. pair second session: server
 
-`log` holds the texts that my side sent.
+`log` holds the texts that my side sent. `hold` keeps what arrives, as a slow network does, until `letThrough`. Meanwhile it is in `held`.
 "
 Class {
 	#name : 'CwMemoryTransport',
@@ -15,7 +15,8 @@ Class {
 		'peer',
 		'session',
 		'log',
-		'isOpen'
+		'isOpen',
+		'held'
 	],
 	#category : 'CapnWeb-Tests-Support',
 	#package : 'CapnWeb-Tests',
@@ -50,6 +51,13 @@ CwMemoryTransport >> flush [
 	
 ]
 
+{ #category : 'receiving' }
+CwMemoryTransport >> hold [
+	"Keep the messages for my session from now on."
+
+	held := OrderedCollection new
+]
+
 { #category : 'initialization' }
 CwMemoryTransport >> initialize [
 
@@ -64,6 +72,16 @@ CwMemoryTransport >> isOpen [
 	^ isOpen
 ]
 
+{ #category : 'receiving' }
+CwMemoryTransport >> letThrough [
+
+	CwTurn do: [
+			| texts |
+			texts := held.
+			held := nil.
+			texts do: [ :each | CwTurn later: [ self receive: each ] ] ]
+]
+
 { #category : 'accessing' }
 CwMemoryTransport >> log [
 
@@ -76,6 +94,12 @@ CwMemoryTransport >> lost [
 	isOpen ifTrue: [ session closed: (CwError message: 'The other side is gone.') ]
 ]
 
+{ #category : 'sending' }
+CwMemoryTransport >> newFlow [
+
+	^ CwFlowController new
+]
+
 { #category : 'accessing' }
 CwMemoryTransport >> peer: aCwMemoryTransport [
 
@@ -85,6 +109,7 @@ CwMemoryTransport >> peer: aCwMemoryTransport [
 { #category : 'receiving' }
 CwMemoryTransport >> receive: aString [
 
+	held ifNotNil: [ ^ held add: aString ].
 	isOpen ifTrue: [ session receive: aString ]
 ]
 

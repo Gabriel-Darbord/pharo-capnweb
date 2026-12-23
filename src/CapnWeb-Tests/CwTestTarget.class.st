@@ -26,6 +26,13 @@ CwTestTarget >> callSquare: aCwStub with: aNumber [
 ]
 
 { #category : 'exposed' }
+CwTestTarget >> echoBlob: aCwBlob [
+
+	<capnwebCall: 'echoBlob'>
+	^ CwBlob type: aCwBlob type bytes: aCwBlob bytes copy
+]
+
+{ #category : 'exposed' }
 CwTestTarget >> generateFibonacci: anInteger [
 
 	<capnwebCall: 'generateFibonacci'>

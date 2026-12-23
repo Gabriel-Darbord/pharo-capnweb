@@ -22,7 +22,7 @@ Class {
 	#tag : 'Hostile'
 }
 
-{ #category : 'accessing' }
+{ #category : 'attacks' }
 CwAttack class >> all [
 
 	^ {
@@ -32,7 +32,8 @@ CwAttack class >> all [
 		  self onSizes.
 		  self onShapes.
 		  self onReferences.
-		  self onMaps } flattened
+		  self onMaps.
+		  self onStreams } flattened
 ]
 
 { #category : 'instance creation' }
@@ -318,6 +319,75 @@ CwAttack class >> onSizes [
 		  (self push: '["pipeline",0,["echo"],[1e-999999999]]' expect: '0').
 		  (self push: ('["pipeline",0,["echo"],[{1}]]' format: { (String new: 100000 withAll: $9) }) expect: '\["(inf|error)"').
 		  (self push: '["date",1e300]' expect: '\["date",null\]') }
+]
+
+{ #category : 'attacks' }
+CwAttack class >> onStreams [
+	"Streams without an end, and pipes that are used in a way for which they are not made."
+
+	| pipe long |
+	pipe := '["pipe"]'.
+	long := String new: 100000 withAll: $a.
+	^ {
+		  (self
+			   end: 'endless stream that nobody reads'
+			   with: { pipe } , (Array new: 20 withAll: '["stream",["pipeline",1,["write"],["' , long , '"]]]')
+			   expect: 'wait in memory').
+		  (self
+			   end: 'endless blob'
+			   with: {
+					   pipe.
+					   '["push",["pipeline",0,["echo"],[["blob","",["readable",1]]]]]' }
+				   , (Array new: 20 withAll: '["stream",["pipeline",1,["write"],[["bytes","' , long , '"]]]]')
+			   expect: 'wait in memory').
+		  (self end: 'many pipes' with: (Array new: 210 withAll: pipe) expect: 'references are held').
+		  (self
+			   end: 'read a pipe twice'
+			   with: { pipe } , (Array new: 2 withAll: '["push",["pipeline",0,["echo"],[["readable",1]]]]')
+			   expect: 'already consumed').
+		  (self end: 'read the main object' with: { '["push",["pipeline",0,["echo"],[["readable",0]]]]' } expect: 'is not a pipe').
+		  (self end: 'read nothing' with: { '["push",["pipeline",0,["echo"],[["readable",77]]]]' } expect: 'is not a pipe').
+		  (self end: 'read a text' with: { '["push",["pipeline",0,["echo"],[["readable","1"]]]]' } expect: 'unknown special value').
+		  (self
+			   end: 'write to the number of a call'
+			   with: { '["push",["pipeline",0,["echo"],[["writable",3]]]]' }
+			   expect: 'cannot have the number').
+		  (self
+			   end: 'blob without a stream'
+			   with: { '["push",["pipeline",0,["echo"],[["blob","",7]]]]' }
+			   expect: 'must be serialized as a ReadableStream').
+		  (self end: 'write to nothing' with: { '["stream",["pipeline",99,["write"],[1]]]' } expect: 'no such entry').
+		  (self
+			   end: 'write to a released pipe'
+			   with: {
+					   pipe.
+					   '["release",1,1]'.
+					   '["stream",["pipeline",1,["write"],[1]]]' }
+			   expect: 'no such entry').
+		  (self
+			   answer: 'write after the end'
+			   with: {
+					   pipe.
+					   '["stream",["pipeline",1,["close"],[]]]'.
+					   '["stream",["pipeline",1,["write"],[1]]]' }
+			   expect: 'The stream is closed').
+		  (self
+			   answer: 'other method of a pipe'
+			   with: {
+					   pipe.
+					   '["stream",["pipeline",1,["class"],[]]]' }
+			   expect: 'Unknown WritableStream method').
+		  (self
+			   answer: 'property of a pipe'
+			   with: {
+					   pipe.
+					   '["push",["pipeline",1,["chunks"]]]'.
+					   '["pull",2]' }
+			   expect: 'Cannot access properties').
+		  (self
+			   answer: 'stream to a method that is not exposed'
+			   with: { '["stream",["pipeline",0,["secret"],[]]]' }
+			   expect: 'is not a function') }
 ]
 
 { #category : 'instance creation' }

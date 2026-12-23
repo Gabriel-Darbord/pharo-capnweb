@@ -75,6 +75,13 @@ CwHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'streams' }
+CwHook >> newFlow [
+	"Answer who decides how much may be on its way to a stream that I stand for. Here there is no way: the next chunk waits until this one is written."
+
+	^ CwLockStep new
+]
+
 { #category : 'private' }
 CwHook >> notAFunction: anArray [
 	"The words of the JavaScript library."
@@ -123,6 +130,23 @@ CwHook >> release [
 CwHook >> releaseOnce [
 
 	self subclassResponsibility
+]
+
+{ #category : 'streams' }
+CwHook >> streamPath: anArray with: aCwPayload [
+	"Call a method of a stream, and answer a `CwWrite`. Nobody has to ask for the result, or to release it. The payload is mine from now on."
+
+	| answer result |
+	answer := self callPath: anArray with: aCwPayload.
+	result := CwDeferred new.
+	answer pull
+		whenResolved: [
+				answer release.
+				result resolve: self ]
+		whenRejected: [ :error |
+				answer release.
+				result reject: error ].
+	^ CwWrite result: result size: 0
 ]
 
 { #category : 'references' }

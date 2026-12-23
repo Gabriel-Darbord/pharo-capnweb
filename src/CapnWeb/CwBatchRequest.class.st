@@ -62,11 +62,15 @@ CwBatchRequest >> finished [
 
 { #category : 'sending' }
 CwBatchRequest >> flush [
-	"Send the request, unless I did so before or have nothing to say."
+	"Send the request, unless I did so before or have nothing to say. The streams in it must be at their end first."
 
 	| text |
+	isCollecting ifFalse: [ ^ self ].
+	(session whenDrained wait: options limits batchTimeout) ifFalse: [
+		session closed: (CwError message: 'The streams of the batch took too long.') ].
 	CwTurn do: [ isCollecting ifTrue: [ text := self takeText ] ].
 	text ifNil: [ ^ self ].
+	session isOpen ifFalse: [ ^ finished reject: session abortReason ].
 	text ifEmpty: [ ^ self read: '' ].
 	[ self exchange: text ] forkAt: Processor activePriority named: 'Cap''n Web batch'
 ]

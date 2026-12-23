@@ -130,6 +130,12 @@ CwValueVisitor >> visitPromise: aCwPromise [
 ]
 
 { #category : 'visiting' }
+CwValueVisitor >> visitReadable: aCwReadableStream [
+
+	^ self refuse: aCwReadableStream
+]
+
+{ #category : 'visiting' }
 CwValueVisitor >> visitRegExp: aCwRegExp [
 
 	^ self refuse: aCwRegExp
@@ -187,4 +193,10 @@ CwValueVisitor >> visitUndefined: aCwUndefined [
 CwValueVisitor >> visitUrl: aCwUrl [
 
 	^ self refuse: aCwUrl
+]
+
+{ #category : 'visiting' }
+CwValueVisitor >> visitWritable: aCwWritableStream [
+
+	^ self refuse: aCwWritableStream
 ]

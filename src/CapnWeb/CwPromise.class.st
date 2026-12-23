@@ -153,7 +153,10 @@ CwPromise >> result [
 	result := CwDeferred new.
 	self sourceHook pull
 		whenResolved: [ :payload |
-				result follow: payload complete.
+				| complete |
+				complete := payload complete.
+				complete whenResolved: [ payload letGo ] whenRejected: [ :error |  ].
+				result follow: complete.
 				self releaseIfPlain: payload ]
 		whenRejected: [ :error | result reject: error ].
 	^ result

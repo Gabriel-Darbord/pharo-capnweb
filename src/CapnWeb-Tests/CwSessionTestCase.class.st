@@ -112,6 +112,7 @@ CwSessionTestCase >> strictOptions [
 				   maxReferences: 200;
 				   maxWaitingCalls: 100;
 				   maxSteps: 20000;
+				   maxWaitingBytes: 1000000;
 				   callTimeout: 200 milliSeconds;
 				   yourself);
 		  onInternalError: [ :error |  ];

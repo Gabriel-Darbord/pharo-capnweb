@@ -10,7 +10,8 @@ Class {
 	#superclass : 'CwTreeVisitor',
 	#instVars : [
 		'exporter',
-		'exports'
+		'exports',
+		'pumps'
 	],
 	#category : 'CapnWeb-Messages',
 	#package : 'CapnWeb',
@@ -67,7 +68,17 @@ CwSerializer >> exporter: aSession [
 CwSerializer >> initialize [
 
 	super initialize.
-	exports := OrderedCollection new
+	exports := OrderedCollection new.
+	pumps := OrderedCollection new
+]
+
+{ #category : 'private' }
+CwSerializer >> pipeFor: aCwReadableStream [
+	"The stream goes through a pipe, and the message holds the number of it."
+
+	^ {
+		  'readable'.
+		  (pumps add: (exporter pumpFor: aCwReadableStream)) id }
 ]
 
 { #category : 'private' }
@@ -76,10 +87,27 @@ CwSerializer >> signalTooDeep [
 	CwError signal: 'Serialization exceeded maximum allowed depth. (Does the message contain cycles?)'
 ]
 
+{ #category : 'private' }
+CwSerializer >> undo [
+
+	exporter unexport: exports.
+	pumps do: [ :each | each drop ]
+]
+
 { #category : 'visiting' }
 CwSerializer >> visitBigInt: aCwBigInt [
 
 	^ self bigInt: aCwBigInt asInteger
+]
+
+{ #category : 'visiting' }
+CwSerializer >> visitBlob: aCwBlob [
+	"The bytes follow as a stream, because there may be many of them."
+
+	^ {
+		  'blob'.
+		  aCwBlob type.
+		  (self pipeFor: (CwReadableStream on: aCwBlob bytes readStream)) }
 ]
 
 { #category : 'visiting' }
@@ -212,6 +240,12 @@ CwSerializer >> visitPromise: aCwPromise [
 ]
 
 { #category : 'visiting' }
+CwSerializer >> visitReadable: aCwReadableStream [
+
+	^ self pipeFor: aCwReadableStream
+]
+
+{ #category : 'visiting' }
 CwSerializer >> visitRegExp: aCwRegExp [
 
 	^ aCwRegExp flags
@@ -317,11 +351,22 @@ CwSerializer >> visitUrl: aCwUrl [
 		  aCwUrl text }
 ]
 
+{ #category : 'visiting' }
+CwSerializer >> visitWritable: aCwWritableStream [
+
+	^ {
+		  'writable'.
+		  (self exported: (exporter exportStub: aCwWritableStream liveHook dup)) }
+]
+
 { #category : 'writing' }
 CwSerializer >> write: anObject [
 	"Answer the expression for anObject. If it cannot be sent, take back the numbers that I gave out, and signal the error."
 
-	^ [ self visit: anObject ] ifCurtailed: [ exporter unexport: exports ]
+	| expression |
+	expression := [ self visit: anObject ] ifCurtailed: [ self undo ].
+	pumps do: [ :each | each start ].
+	^ expression
 ]
 
 { #category : 'writing' }

@@ -48,6 +48,15 @@ CwImport >> bePulled [
 	isPulled := true
 ]
 
+{ #category : 'initialization' }
+CwImport >> beReleasedByPeer [
+	"I am the result of a write to a stream. The other side sends it on its own, and forgets it then."
+
+	self bePromise.
+	self bePulled.
+	remoteCount := 0
+]
+
 { #category : 'calling' }
 CwImport >> callPath: anArray with: aCwPayload [
 
@@ -76,7 +85,6 @@ CwImport >> getPath: anArray [
 { #category : 'private' }
 CwImport >> giveBack [
 
-	remoteCount = 0 ifTrue: [ ^ self ].
 	session releaseImport: id count: remoteCount.
 	remoteCount := 0
 ]
@@ -117,6 +125,12 @@ CwImport >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
 				  instructions: anotherArray ].
 	CwTurn hop.
 	^ resolution mapPath: anArray captures: aCwPayload instructions: anotherArray
+]
+
+{ #category : 'streams' }
+CwImport >> newFlow [
+
+	^ resolution ifNil: [ session newFlow ] ifNotNil: [ resolution newFlow ]
 ]
 
 { #category : 'calling' }
@@ -180,6 +194,14 @@ CwImport >> session: aCwSession id: anInteger [
 
 	session := aCwSession.
 	id := anInteger
+]
+
+{ #category : 'streams' }
+CwImport >> streamPath: anArray with: aCwPayload [
+
+	resolution ifNil: [ ^ session streamImport: id path: anArray with: aCwPayload ].
+	CwTurn hop.
+	^ resolution streamPath: anArray with: aCwPayload
 ]
 
 { #category : 'references' }

@@ -17,7 +17,8 @@ Class {
 		'mutex',
 		'tasks',
 		'isBusy',
-		'executor'
+		'executor',
+		'owner'
 	],
 	#category : 'CapnWeb-Turns',
 	#package : 'CapnWeb',
@@ -105,8 +106,29 @@ CwTurn class >> runTasks [
 CwTurn class >> runTurn: aBlock [
 
 	isBusy := true.
+	owner := Processor activeProcess.
 	executor := CwCurrentActivity value ifNotNil: [ :activity | activity executor ].
 	^ [ aBlock ensure: [ self runTasks ] ] ensure: [
 			  executor := nil.
+			  owner := nil.
 			  isBusy := false ]
+]
+
+{ #category : 'stopping' }
+CwTurn class >> stop: aProcess [
+	"Terminate a process that runs code of the application, but never in the middle of a turn: that would leave the objects of the library half changed. The process may have blocks to run on its way out, so nobody waits for its end."
+
+	[
+		[ self suspend: aProcess ] whileFalse: [ 1 milliSecond wait ].
+		aProcess terminate ] forkAt: Processor userBackgroundPriority named: 'Cap''n Web stop'
+]
+
+{ #category : 'private' }
+CwTurn class >> suspend: aProcess [
+	"Answer whether aProcess is outside of a turn, and does not go on. Nothing may happen between the question and the suspension."
+
+	^ [
+		  owner ~~ aProcess and: [
+				  aProcess isTerminated ifFalse: [ aProcess suspend ].
+				  true ] ] valueUnpreemptively
 ]

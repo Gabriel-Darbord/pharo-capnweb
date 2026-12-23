@@ -73,6 +73,14 @@ CwRecorder >> errorToSend: aCwError [
 	^ nil
 ]
 
+{ #category : 'exporting' }
+CwRecorder >> exportStub: aCwHook [
+	"Every other object is a capture."
+
+	aCwHook release.
+	CwError signal: 'Cannot send WritableStream inside a mapper function.'
+]
+
 { #category : 'recording' }
 CwRecorder >> get: aCwHook path: anArray [
 
@@ -145,6 +153,12 @@ CwRecorder >> numberOf: aCwHook [
 CwRecorder >> placeholder: anInteger [
 
 	^ CwPlaceholderHook recorder: self number: anInteger
+]
+
+{ #category : 'exporting' }
+CwRecorder >> pumpFor: aCwReadableStream [
+
+	CwError signal: 'Cannot send ReadableStream inside a mapper function.'
 ]
 
 { #category : 'private' }
