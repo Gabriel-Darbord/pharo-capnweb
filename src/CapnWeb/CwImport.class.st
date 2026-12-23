@@ -99,14 +99,22 @@ CwImport >> initialize [
 	callbacks := OrderedCollection new
 ]
 
+{ #category : 'settling' }
+CwImport >> inputEnded: aCwError [
+	"My result cannot come any more. I can still be passed on, and be called."
+
+	(settled isNotNil and: [ resolution isNil ]) ifTrue: [ settled reject: aCwError ]
+]
+
 { #category : 'calling' }
 CwImport >> pull [
 
 	resolution ifNotNil: [ ^ resolution pull ].
 	isPromise ifFalse: [ ^ CwDeferred rejected: (CwError message: 'Can''t pull this hook because it''s not a promise hook.') ].
-	settled ifNil: [
-			settled := CwDeferred new.
-			isPulled ifFalse: [ session pullImport: id ] ].
+	settled ifNotNil: [ ^ settled ].
+	session inputEnd ifNotNil: [ :error | ^ settled := CwDeferred rejected: error ].
+	settled := CwDeferred new.
+	isPulled ifFalse: [ session pullImport: id ].
 	^ settled
 ]
 

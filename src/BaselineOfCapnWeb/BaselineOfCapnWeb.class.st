@@ -20,11 +20,20 @@ BaselineOfCapnWeb >> baseline: spec [
 
 	<baseline>
 	spec for: #common do: [
-			spec
-				package: 'CapnWeb';
-				package: 'CapnWeb-Tests' with: [ spec requires: #( 'CapnWeb' ) ].
-			spec
-				group: 'default' with: #( 'CapnWeb' );
-				group: 'tests' with: #( 'CapnWeb-Tests' );
-				group: 'all' with: #( 'default' 'tests' ) ]
+		self webSocket: spec.
+		spec
+			package: 'CapnWeb' with: [ spec requires: #( 'Zinc-WebSocket-Core' ) ];
+			package: 'CapnWeb-Tests' with: [ spec requires: #( 'CapnWeb' ) ].
+		spec
+			group: 'default' with: #( 'CapnWeb' );
+			group: 'tests' with: #( 'CapnWeb-Tests' );
+			group: 'all' with: #( 'default' 'tests' ) ]
+]
+
+{ #category : 'dependencies' }
+BaselineOfCapnWeb >> webSocket: spec [
+	"Pharo comes with Zinc, but without its WebSocket package. I load this one package alone, at a fixed commit. The baselines of Zinc would replace the Zinc of the image too."
+
+	spec package: 'Zinc-WebSocket-Core' with: [
+		spec repository: 'github://svenvc/zinc:fb114d59e982915f15fc166a90ad7d7a1868bb96/repository' ]
 ]

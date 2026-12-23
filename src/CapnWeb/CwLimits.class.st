@@ -8,7 +8,7 @@ I say how much the other side of a session may ask for. A peer that goes beyond 
 
 `maxDepth`, `maxBigIntDigits` and `maxMessageSize` are those of the JavaScript library, with the same defaults. A message is measured in UTF-16 units, as there.
 
-The others are mine. `maxReferences` is the number of entries in each table of a session, `maxWaitingCalls` the number of calls that came and are not finished, `callTimeout` the time that one call may take. `maxSteps` is the work that one message may cause inside of the library, `maxWaitingBytes` what may wait in memory for a slow reader.
+The others are mine. `maxReferences` is the number of entries in each table of a session, `maxWaitingCalls` the number of calls that came and are not finished, `callTimeout` the time that one call may take. `maxSteps` is the work that one message may cause inside of the library, `maxWaitingBytes` what may wait in memory for a slow reader. `batchTimeout` is the time that one HTTP request may take with all its calls, and `maxSilence` the time after which a silent WebSocket is asked whether somebody is still there.
 "
 Class {
 	#name : 'CwLimits',
@@ -21,7 +21,9 @@ Class {
 		'maxWaitingCalls',
 		'maxSteps',
 		'maxWaitingBytes',
-		'callTimeout'
+		'callTimeout',
+		'batchTimeout',
+		'maxSilence'
 	],
 	#category : 'CapnWeb-Messages',
 	#package : 'CapnWeb',
@@ -47,6 +49,19 @@ CwLimits class >> unlimited [
 ]
 
 { #category : 'accessing' }
+CwLimits >> batchTimeout [
+	"How long one HTTP request may take with all its calls, on the side of the client and on that of the server."
+
+	^ batchTimeout
+]
+
+{ #category : 'accessing' }
+CwLimits >> batchTimeout: aDuration [
+
+	batchTimeout := aDuration
+]
+
+{ #category : 'accessing' }
 CwLimits >> callTimeout [
 	"How long one call may take, with the time in which it waits. nil means as long as it wants."
 
@@ -59,7 +74,7 @@ CwLimits >> callTimeout: aDurationOrNil [
 	callTimeout := aDurationOrNil
 ]
 
-{ #category : 'initialization' }
+{ #category : 'accessing' }
 CwLimits >> initialize [
 
 	super initialize.
@@ -70,7 +85,9 @@ CwLimits >> initialize [
 	maxWaitingCalls := 10000.
 	maxSteps := 1000000.
 	maxWaitingBytes := 64 * 1024 * 1024.
-	callTimeout := 1 minute
+	callTimeout := 1 minute.
+	batchTimeout := 5 minutes.
+	maxSilence := 30 seconds
 ]
 
 { #category : 'accessing' }
@@ -130,6 +147,19 @@ CwLimits >> maxReferences [
 CwLimits >> maxReferences: anInteger [
 
 	maxReferences := anInteger
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxSilence [
+	"How long a WebSocket may be silent. Then I ask whether the other side is still there, and the connection ends if nothing comes back in the same time."
+
+	^ maxSilence
+]
+
+{ #category : 'accessing' }
+CwLimits >> maxSilence: aDuration [
+
+	maxSilence := aDuration
 ]
 
 { #category : 'accessing' }

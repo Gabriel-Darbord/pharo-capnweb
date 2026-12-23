@@ -14,6 +14,26 @@ Class {
 	#tag : 'Base'
 }
 
+{ #category : 'connecting' }
+CapnWeb class >> batch: aUrl do: aBlock [
+	"Run aBlock with the main object of the server at aUrl, and send all its calls in one HTTP request. Answer the value of aBlock. If this is a promise, or an array or a dictionary with promises, the results are in their places.
+
+		CapnWeb batch: 'http://localhost:8080/api' do: [ :api |
+			| user |
+			user := api call: 'getUser' with: 42.
+			{ user / 'name'. api call: 'friendsOf' with: user / 'id' } ]
+
+	The request goes out at the end of aBlock, or when aBlock waits for a result. Nothing can be called after that."
+
+	^ self batch: aUrl options: CwOptions new do: aBlock
+]
+
+{ #category : 'connecting' }
+CapnWeb class >> batch: aUrl options: aCwOptions do: aBlock [
+
+	^ (CwBatchRequest to: aUrl options: aCwOptions) valueOf: aBlock
+]
+
 { #category : 'values' }
 CapnWeb class >> deserialize: aString [
 	"Answer the value for which aString stands."

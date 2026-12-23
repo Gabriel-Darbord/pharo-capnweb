@@ -67,6 +67,12 @@ CwSessionTestCase >> disconnect [
 	server ifNotNil: [ server close ]
 ]
 
+{ #category : 'testing' }
+CwSessionTestCase >> isIdle [
+
+	^ client isIdle and: [ server isIdle ]
+]
+
 { #category : 'accessing' }
 CwSessionTestCase >> messages [
 	"Answer the texts that the client sent."
@@ -98,11 +104,26 @@ CwSessionTestCase >> should: aBlock fail: aString with: aRegexString [
 ]
 
 { #category : 'running' }
+CwSessionTestCase >> strictOptions [
+	"Small limits, so that a test reaches them soon."
+
+	^ CwOptions new
+		  limits: (CwLimits new
+				   maxReferences: 200;
+				   maxWaitingCalls: 100;
+				   maxSteps: 20000;
+				   callTimeout: 200 milliSeconds;
+				   yourself);
+		  onInternalError: [ :error |  ];
+		  yourself
+]
+
+{ #category : 'running' }
 CwSessionTestCase >> tearDown [
 	"The last processes end on their own. The test runner would stop them in the middle."
 
 	self disconnect.
-	self waitUntil: [ client isIdle and: [ server isIdle ] ].
+	self waitUntil: [ self isIdle ].
 	super tearDown
 ]
 

@@ -29,7 +29,8 @@ Class {
 		'brokenCallbacks',
 		'abortReason',
 		'isAborting',
-		'remoteMain'
+		'remoteMain',
+		'inputEnd'
 	],
 	#classInstVars : [
 		'receivers'
@@ -371,6 +372,22 @@ CwSession >> initialize [
 	self options: CwOptions new
 ]
 
+{ #category : 'accessing' }
+CwSession >> inputEnd [
+	"Answer the error for who waits for a result that cannot come any more, or nil."
+
+	^ inputEnd
+]
+
+{ #category : 'ending' }
+CwSession >> inputEnded: aCwError [
+	"The other side sends nothing more, but still reads. So a result of its side never comes: who waits for one gets aCwError."
+
+	CwTurn for: executor do: [
+			inputEnd := aCwError.
+			imports values do: [ :each | each inputEnded: aCwError ] ]
+]
+
 { #category : 'testing' }
 CwSession >> isIdle [
 	"Answer whether no call of the other side runs, or waits for its turn."
@@ -637,6 +654,17 @@ CwSession >> wait: aCwHook toAnswer: aCwExport at: anInteger [
 					on: CwError
 					do: [ :error | self answer: aCwExport at: anInteger withError: error ] ]
 		whenRejected: [ :error | self answer: aCwExport at: anInteger withError: error ]
+]
+
+{ #category : 'answering' }
+CwSession >> whenCaughtUp [
+	"Answer a deferred that has a result once the calls that the other side made until now had their turn."
+
+	^ CwTurn for: executor do: [
+			  | result |
+			  result := CwDeferred new.
+			  executor perform: [ CwPayload empty ] then: [ :payload | result resolve: self ] failing: [ :error | result resolve: self ].
+			  result ]
 ]
 
 { #category : 'answering' }

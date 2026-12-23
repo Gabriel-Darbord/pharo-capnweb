@@ -19,7 +19,8 @@ Class {
 		'limits',
 		'revealErrors',
 		'errorHandler',
-		'reporter'
+		'reporter',
+		'headers'
 	],
 	#category : 'CapnWeb-Sessions',
 	#package : 'CapnWeb',
@@ -57,12 +58,26 @@ CwOptions >> errorToSend: aCwError [
 	^ (answer isKindOf: Exception) ifTrue: [ answer asCapnWebError ]
 ]
 
+{ #category : 'accessing' }
+CwOptions >> headerAt: aString put: anotherString [
+
+	headers at: aString put: anotherString
+]
+
+{ #category : 'accessing' }
+CwOptions >> headers [
+	"The HTTP headers that a client adds to the request that opens the session, by their names."
+
+	^ headers
+]
+
 { #category : 'initialization' }
 CwOptions >> initialize [
 
 	super initialize.
 	limits := CwLimits default.
 	revealErrors := false.
+	headers := OrderedDictionary new.
 	reporter := [ :error | CwTurn report: error ]
 ]
 

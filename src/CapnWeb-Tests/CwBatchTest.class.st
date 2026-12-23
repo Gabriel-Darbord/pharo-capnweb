@@ -1,0 +1,136 @@
+Class {
+	#name : 'CwBatchTest',
+	#superclass : 'CwServerTestCase',
+	#category : 'CapnWeb-Tests-HTTP',
+	#package : 'CapnWeb-Tests',
+	#tag : 'HTTP'
+}
+
+{ #category : 'tests' }
+CwBatchTest >> batch: aBlock [
+
+	^ CapnWeb batch: self url do: aBlock
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testAnswerOfTheBlock [
+	"The value of the block comes back with its results in it."
+
+	self assert: (self batch: [ :each | each call: 'square' with: 7 ]) equals: 49.
+	self
+		assert: (self batch: [ :each |
+					 {
+						 (each call: 'square' with: 2).
+						 'text'.
+						 { ('three' -> (each call: 'square' with: 3)) } asDictionary } ])
+		equals: {
+				4.
+				'text'.
+				{ ('three' -> 9) } asDictionary }
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testCallAfterTheRequestFails [
+
+	self
+		should: [
+				self batch: [ :each |
+						self assert: (each call: 'square' with: 2) wait equals: 4.
+						each call: 'square' with: 3 ] ]
+		fail: 'Error'
+		with: 'Batch RPC request ended\.'
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testDependentCallsTakeOneRequest [
+
+	| result |
+	result := self batch: [ :each |
+			          | counter |
+			          counter := each call: 'makeCounter' with: 4.
+			          each call: 'square' with: (counter call: 'increment' with: 3) ].
+	self assert: result equals: 49.
+	self assert: self requestCount equals: 1
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testErrorOfOneCall [
+
+	self batch: [ :each |
+			| good bad |
+			good := each call: 'square' with: 2.
+			bad := each call: 'throwError'.
+			bad fetch.
+			self assert: good wait equals: 4.
+			self should: [ bad wait ] fail: 'RangeError' with: 'test error' ]
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testNoRequestIfTheBlockFails [
+
+	self
+		should: [
+				self batch: [ :each |
+						each call: 'square' with: 2.
+						self error: 'My own mistake' ] ]
+		raise: Error
+		whoseDescriptionIncludes: 'My own mistake'
+		description: 'The error of the block must reach its sender.'.
+	self assert: self requestCount equals: 0
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testNoRequestWithoutCalls [
+
+	self assert: (self batch: [ :each | 42 ]) equals: 42.
+	self assert: self requestCount equals: 0
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testNobodyListens [
+
+	| address |
+	address := self url.
+	self disconnect.
+	self should: [ CapnWeb batch: address do: [ :each | each call: 'square' with: 2 ] ] fail: 'Error' with: 'RPC request failed'
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testServerCallsTheClientWithoutWaiting [
+	"The block of the client runs, although nobody can get its value."
+
+	| heard |
+	heard := OrderedCollection new.
+	self connectTo: [ :callback |
+			callback value: 'hello'.
+			'done' ].
+	self assert: (self batch: [ :each | each value: [ :text | heard add: text ] ]) equals: 'done'.
+	self assert: heard asArray equals: #( 'hello' )
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testServerCannotWaitForTheClient [
+	"It would wait for ever."
+
+	self
+		should: [ self batch: [ :each | each call: 'callFunction' with: [ :x | x + 1 ] with: 3 ] ]
+		fail: 'Error'
+		with: 'The client of a batch cannot answer the server\.'
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testSessionsEndWithTheRequest [
+
+	self assert: (self batch: [ :each | (each call: 'makeCounter' with: 4) / 'value' ]) equals: 4.
+	self waitUntil: [ delegate sessions isEmpty ].
+	self assertEmpty: delegate sessions
+]
+
+{ #category : 'tests' }
+CwBatchTest >> testUnicode [
+
+	| text |
+	text := 'déjà ' , 16r1F600 asCharacter asString.
+	self connectTo: [ :each | each ].
+	self assert: (self batch: [ :each | each value: text ]) equals: text
+]

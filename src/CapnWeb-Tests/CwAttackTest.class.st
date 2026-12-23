@@ -11,7 +11,7 @@ CwAttackTest >> attackWith: aCollectionOfTexts [
 	"Take the place of the client, and answer what the server sends back."
 
 	| peer |
-	self connectTo: CwVault new options: self options.
+	self connectTo: CwVault new options: self strictOptions.
 	peer := CwSilentPeer new.
 	clientTransport session: peer.
 	aCollectionOfTexts do: [ :each | clientTransport send: each ].
@@ -19,24 +19,10 @@ CwAttackTest >> attackWith: aCollectionOfTexts [
 ]
 
 { #category : 'running' }
-CwAttackTest >> options [
-
-	^ CwOptions new
-		  limits: (CwLimits new
-				   maxReferences: 200;
-				   maxWaitingCalls: 100;
-				   maxSteps: 20000;
-				   callTimeout: 200 milliSeconds;
-				   yourself);
-		  onInternalError: [ :error |  ];
-		  yourself
-]
-
-{ #category : 'running' }
 CwAttackTest >> setUp [
 
 	super setUp.
-	self connectTo: CwVault new options: self options
+	self connectTo: CwVault new options: self strictOptions
 ]
 
 { #category : 'tests' }
