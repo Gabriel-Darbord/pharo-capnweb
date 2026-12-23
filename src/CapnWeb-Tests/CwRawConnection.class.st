@@ -6,13 +6,15 @@ I am a WebSocket for messages that a scenario writes itself. No session is behin
 	raw next: 1.
 	raw close
 
+`end` is the code and the reason with which the other side closed the connection, if it did.
 "
 Class {
 	#name : 'CwRawConnection',
 	#superclass : 'Object',
 	#instVars : [
 		'webSocket',
-		'received'
+		'received',
+		'end'
 	],
 	#category : 'CapnWeb-Tests-Interop',
 	#package : 'CapnWeb-Tests',
@@ -32,6 +34,12 @@ CwRawConnection >> close [
 	"Without a word: the other side may have closed the connection already. A stream that is closed has no socket any more."
 
 	webSocket stream socket ifNotNil: [ :socket | socket closeAndDestroy ]
+]
+
+{ #category : 'accessing' }
+CwRawConnection >> end [
+
+	^ end
 ]
 
 { #category : 'initialization' }
@@ -59,7 +67,11 @@ CwRawConnection >> open: aUrl [
 	[
 		[ [ received add: (CwJsonReader parse: webSocket readMessage) ] repeat ]
 			on: Error
-			do: [ :error |  ] ] forkNamed: 'Cap''n Web raw connection'
+			do: [ :error |
+					(error isKindOf: ZnWebSocketClosed) ifTrue: [
+							end := {
+								       error code.
+								       error reason } ] ] ] forkNamed: 'Cap''n Web raw connection'
 ]
 
 { #category : 'running' }

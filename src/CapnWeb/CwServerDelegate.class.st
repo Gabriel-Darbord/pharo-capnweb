@@ -81,7 +81,7 @@ CwServerDelegate >> answerBatch: aZnRequest [
 	| batch text |
 	batch := CwBatchAnswer main: (mainBlock cull: aZnRequest) options: options.
 	self add: batch session.
-	[ text := batch answerTo: (batch textIn: aZnRequest entity) ] ifCurtailed: [ self end: batch session ].
+	text := [ batch answerTo: (batch textIn: aZnRequest entity) ] ifCurtailed: [ self end: batch session ].
 	self finish: batch session.
 	^ ZnResponse ok: (ZnEntity text: text)
 ]

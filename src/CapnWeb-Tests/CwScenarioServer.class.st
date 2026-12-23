@@ -4,8 +4,9 @@ I am the server of Pharo for the checks against the JavaScript library. The scri
 	server := CwScenarioServer startOn: 8080.
 	server stop
 
-- `/api` gives a new `CwScenarioTarget` to each session.
-- `/stats` answers how many requests `/api` got, and the size of the tables of its open sessions.
+- `/api` gives a new `CwScenarioTarget` to each session. `/strict` does the same with low limits.
+- `/watched` does the same for batches, and `/batches` answers what their sessions still held.
+- `/stats` answers how many requests `/api` got, and the size of the tables of all sessions that are open.
 - `/drop` cuts every connection, as when a cable is pulled out.
 - `/run` plays scenarios as a client. The body holds the address of a server, and the scenarios.
 - `/vectors` answers the texts of `CwReferenceVectors`, and `/scenarios` those of `CwScenarios`, so that a script can say whether they are still the same as in the JavaScript library.
@@ -21,7 +22,8 @@ Class {
 		'reference',
 		'requests',
 		'api',
-		'strict'
+		'strict',
+		'watched'
 	],
 	#category : 'CapnWeb-Tests-Interop',
 	#package : 'CapnWeb-Tests',
@@ -50,11 +52,14 @@ CwScenarioServer >> answer: anObject [
 
 { #category : 'handling' }
 CwScenarioServer >> drop [
-	"Answer how many connections there were."
+	"Answer how many sessions there were. A batch has no connection to cut."
 
 	| open |
 	open := self sessions.
-	open do: [ :each | each transport destroy ].
+	open do: [ :each |
+			(each transport isKindOf: CwBatch)
+				ifTrue: [ each close ]
+				ifFalse: [ each transport destroy ] ].
 	^ open size
 ]
 
@@ -65,6 +70,8 @@ CwScenarioServer >> handle: aZnRequest [
 	path := aZnRequest url pathPrintString.
 	path = '/api' ifTrue: [ ^ self handleApi: aZnRequest ].
 	path = '/strict' ifTrue: [ ^ strict handleRequest: aZnRequest ].
+	path = '/watched' ifTrue: [ ^ watched handleRequest: aZnRequest ].
+	path = '/batches' ifTrue: [ ^ self answer: watched takeBatches ].
 	path = '/stats' ifTrue: [ ^ self answer: self stats ].
 	path = '/drop' ifTrue: [ ^ self answer: self drop ].
 	path = '/run' ifTrue: [ ^ self answer: (self run: (CwJsonReader parse: aZnRequest contents)) ].
@@ -86,6 +93,7 @@ CwScenarioServer >> initialize [
 	super initialize.
 	requests := 0.
 	api := CwServerDelegate mainFrom: [ CwScenarioTarget new ].
+	watched := CwWatchedDelegate mainFrom: [ CwScenarioTarget new ].
 	strict := (CwServerDelegate mainFrom: [ CwScenarioTarget new ])
 		          options: self strictOptions;
 		          yourself.
@@ -103,7 +111,7 @@ CwScenarioServer >> run: aDictionary [
 { #category : 'accessing' }
 CwScenarioServer >> sessions [
 
-	^ api sessions asArray , strict sessions asArray
+	^ api sessions , watched sessions , strict sessions
 ]
 
 { #category : 'running' }

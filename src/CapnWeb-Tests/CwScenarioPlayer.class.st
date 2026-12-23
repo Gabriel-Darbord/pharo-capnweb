@@ -5,7 +5,7 @@ I play a scenario as a client of Pharo, and write down what I see. `Player`, in 
 
 A scenario is JSON: `interop/scenarios.mjs` holds them all, and explains the steps. The pragma `scenarioStep:` gives the method that does a step, and `scenarioForm:` the one that builds the value for which a form such as `{""$counter"": 4}` stands.
 
-`address` is the host and port of a server, one of Node or a `CwScenarioServer`. `over` is `batch` or `websocket`. `variables` keeps what the steps named, `logs` what the blocks of a scenario heard, and `records` what is compared in the end.
+`address` is the host and port of a server, one of Node or a `CwScenarioServer`. `over` is `batch` or `websocket`. `variables` keeps what the steps named, `logs` what the blocks of a scenario heard, `gates` the names of the streams that may go on, and `records` what is compared in the end.
 "
 Class {
 	#name : 'CwScenarioPlayer',
@@ -18,7 +18,8 @@ Class {
 		'logs',
 		'records',
 		'sessions',
-		'raw'
+		'raw',
+		'gates'
 	],
 	#category : 'CapnWeb-Tests-Interop',
 	#package : 'CapnWeb-Tests',
@@ -76,12 +77,18 @@ CwScenarioPlayer >> build: anObject [
 ]
 
 { #category : 'forms' }
+CwScenarioPlayer >> buildAdopt: aDictionary [
+	"JavaScript makes a new promise out of the one at the path. In Pharo a promise is used as it is."
+
+	<scenarioForm: 'adopt'>
+	^ self at: (aDictionary at: '$adopt')
+]
+
+{ #category : 'forms' }
 CwScenarioPlayer >> buildBigBlob: aDictionary [
 
 	<scenarioForm: 'bigBlob'>
-	^ CwBlob
-		  type: 'application/octet-stream'
-		  bytes: ((0 to: (aDictionary at: '$bigBlob') - 1) collect: [ :each | each \\ 256 ] as: ByteArray)
+	^ CwBlob type: 'application/octet-stream' bytes: (self bytes: (aDictionary at: '$bigBlob'))
 ]
 
 { #category : 'forms' }
@@ -89,6 +96,13 @@ CwScenarioPlayer >> buildBlob: aDictionary [
 
 	<scenarioForm: 'blob'>
 	^ CwBlob type: (aDictionary at: 'type') bytes: (aDictionary at: '$blob') utf8Encoded
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> buildBytes: aDictionary [
+
+	<scenarioForm: 'bytes'>
+	^ self bytes: (aDictionary at: '$bytes')
 ]
 
 { #category : 'forms' }
@@ -132,6 +146,21 @@ CwScenarioPlayer >> buildForward: aDictionary [
 
 	<scenarioForm: 'forward'>
 	^ [ :value | (self at: (aDictionary at: '$forward')) value: value ]
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> buildGated: aDictionary [
+
+	<scenarioForm: 'gated'>
+	| count |
+	count := 0.
+	^ CwWritableStream
+		  do: [ :chunk |
+				  self waitUntil: [ gates includes: (aDictionary at: 'gate') ].
+				  count := count + 1.
+				  count = (aDictionary at: 'failAt' ifAbsent: [ nil ]) ifTrue: [ CwError signal: 'Write failed' ] ]
+		  whenClosed: [ (self logAt: (aDictionary at: '$gated')) add: count ]
+		  whenAborted: [ :error |  ]
 ]
 
 { #category : 'forms' }
@@ -247,10 +276,37 @@ CwScenarioPlayer >> buildSet: aDictionary [
 ]
 
 { #category : 'forms' }
+CwScenarioPlayer >> buildSlow: aDictionary [
+
+	<scenarioForm: 'slow'>
+	^ [ :number |
+		  (aDictionary at: '$slow') milliSeconds wait.
+		  number * 2 ]
+]
+
+{ #category : 'forms' }
 CwScenarioPlayer >> buildStub: aDictionary [
 
 	<scenarioForm: 'stub'>
 	^ CwStub on: (self build: (aDictionary at: '$stub'))
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> buildTaking: aDictionary [
+	"Each chunk holds a counter, which belongs to the one who reads it."
+
+	<scenarioForm: 'taking'>
+	| log |
+	log := self logAt: (aDictionary at: '$taking').
+	^ CwWritableStream
+		  do: [ :chunk |
+				  | count |
+				  count := (chunk first call: 'increment' with: 1) wait.
+				  chunk first release.
+				  count = (aDictionary at: 'failAt' ifAbsent: [ nil ]) ifTrue: [ CwError signal: 'Write failed' ].
+				  log add: count ]
+		  whenClosed: [ log add: 'closed' ]
+		  whenAborted: [ :error |  ]
 ]
 
 { #category : 'forms' }
@@ -283,9 +339,16 @@ CwScenarioPlayer >> buildWritable: aDictionary [
 	^ CwWritableStream
 		  do: [ :chunk |
 				  chunk = (aDictionary at: 'failAt' ifAbsent: [ nil ]) ifTrue: [ CwError signal: 'Write failed' ].
+				  aDictionary at: 'slow' ifPresent: [ :time | time milliSeconds wait ].
 				  log add: chunk ]
 		  whenClosed: [ log add: 'closed' ]
 		  whenAborted: [ :error | log add: 'aborted: ' , error messageText ]
+]
+
+{ #category : 'forms' }
+CwScenarioPlayer >> bytes: anInteger [
+
+	^ (0 to: anInteger - 1) collect: [ :each | each \\ 256 ] as: ByteArray
 ]
 
 { #category : 'forms' }
@@ -312,6 +375,13 @@ CwScenarioPlayer >> describe: anObject [
 	^ (CwScenarioDescriber for: CwNoSession new) visit: anObject
 ]
 
+{ #category : 'testing' }
+CwScenarioPlayer >> describes: aCollection [
+	"Answer whether I wrote down the same."
+
+	^ (CwJsonWriter write: records asArray) = (CwJsonWriter write: aCollection asArray)
+]
+
 { #category : 'playing' }
 CwScenarioPlayer >> failure: aString [
 
@@ -319,6 +389,16 @@ CwScenarioPlayer >> failure: aString [
 	^ OrderedDictionary newFromPairs: {
 			  'failure'.
 			  aString }
+]
+
+{ #category : 'private' }
+CwScenarioPlayer >> fetchAll: anArray [
+	"Ask for all of them before waiting for one: a batch goes out only once."
+
+	^ anArray collect: [ :each |
+			  (self at: each)
+				  fetch;
+				  yourself ]
 ]
 
 { #category : 'forms' }
@@ -355,6 +435,7 @@ CwScenarioPlayer >> initialize [
 	variables := Dictionary new.
 	logs := Dictionary new.
 	raw := Dictionary new.
+	gates := Set new.
 	records := OrderedCollection new.
 	sessions := OrderedCollection new
 ]
@@ -375,7 +456,7 @@ CwScenarioPlayer >> logAt: aString [
 CwScenarioPlayer >> open: aString on: aPath [
 
 	| session |
-	session := (CwWebSocketTransport connectTo: 'ws://' , address , aPath main: nil options: CwOptions new) session.
+	session := (CwWatchedTransport connectTo: 'ws://' , address , aPath main: nil options: CwOptions new) session.
 	sessions add: session.
 	variables at: aString put: session remoteMain
 ]
@@ -389,10 +470,23 @@ CwScenarioPlayer >> outcome [
 		  do: [ :error | self failure: error description ]
 ]
 
+{ #category : 'private' }
+CwScenarioPlayer >> outcomeWith: anInteger tables: aDictionary [
+
+	^ OrderedDictionary newFromPairs: {
+			  'records'.
+			  records asArray.
+			  'requests'.
+			  anInteger.
+			  'tables'.
+			  aDictionary }
+]
+
 { #category : 'playing' }
 CwScenarioPlayer >> play [
 
 	| before outcome tables |
+	over = 'batch' ifTrue: [ ^ self playBatch ].
 	before := self stats at: 'requests'.
 	self playSession.
 	self isEnding
@@ -400,28 +494,31 @@ CwScenarioPlayer >> play [
 		ifFalse: [ self waitUntil: [ self tablesAreEmpty ] ].
 	tables := self tables.
 	self isEnding ifTrue: [ tables removeKey: 'client' ].
-	outcome := OrderedDictionary newFromPairs: {
-			           'records'.
-			           records asArray.
-			           'requests'.
-			           ((self stats at: 'requests') - before).
-			           'tables'.
-			           tables }.
+	outcome := self outcomeWith: (self stats at: 'requests') - before tables: tables.
 	sessions do: [ :each | each remoteMain release ].
 	self waitUntil: [ (self stats at: 'sessions') isEmpty ].
 	^ outcome
 ]
 
 { #category : 'playing' }
+CwScenarioPlayer >> playBatch [
+	"Once as a program does it, and once more where both sides show their tables."
+
+	| before requests watcher tables |
+	before := self stats at: 'requests'.
+	CapnWeb batch: 'http://' , address , '/api' do: [ :api | self playStepsWith: api ].
+	requests := (self stats at: 'requests') - before.
+	watcher := self class new scenario: scenario over: over address: address.
+	tables := watcher playWatchedBatch.
+	(watcher describes: records) ifFalse: [ CwError signal: 'The watched batch is not the same' ].
+	^ self outcomeWith: requests tables: tables
+]
+
+{ #category : 'playing' }
 CwScenarioPlayer >> playSession [
 
-	over = 'batch' ifFalse: [
-			self open: 'api' on: '/api'.
-			^ [ self playSteps ] ensure: [ raw do: [ :each | each close ] ] ].
-	CapnWeb batch: 'http://' , address , '/api' do: [ :api |
-			variables at: 'api' put: api.
-			self playSteps.
-			nil ]
+	self open: 'api' on: '/api'.
+	[ self playSteps ] ensure: [ raw do: [ :each | each close ] ]
 ]
 
 { #category : 'playing' }
@@ -431,13 +528,39 @@ CwScenarioPlayer >> playSteps [
 		self perform: (self class selectorAt: step first marked: #scenarioStep:) with: step allButFirst ]
 ]
 
+{ #category : 'playing' }
+CwScenarioPlayer >> playStepsWith: aCwStub [
+
+	variables at: 'api' put: aCwStub.
+	self playSteps.
+	^ nil
+]
+
+{ #category : 'playing' }
+CwScenarioPlayer >> playWatchedBatch [
+	"Answer the tables: mine when all is over, and those of the server when its answer went out and at the end."
+
+	| request batches |
+	request := CwBatchRequest to: 'http://' , address , '/watched' options: CwOptions new.
+	request valueOf: [ :api | self playStepsWith: api ].
+	self waitUntil: [ (self stats at: 'sessions') isEmpty ].
+	batches := CwJsonReader parse: (self get: '/batches').
+	^ OrderedDictionary newFromPairs: {
+			  'client'.
+			  { (self tablesOf: request session) }.
+			  'server'.
+			  (batches collect: [ :each | each at: 'answered' ]).
+			  'ended'.
+			  (batches collect: [ :each | each at: 'ended' ]) }
+]
+
 { #category : 'accessing' }
 CwScenarioPlayer >> read: aString from: anObject [
 
 	(anObject isKindOf: CwStub) ifTrue: [ ^ anObject / aString ].
-	^ anObject isDictionary
-		  ifTrue: [ anObject at: aString ]
-		  ifFalse: [ anObject at: aString asInteger + 1 ]
+	^ anObject at: (anObject isDictionary
+			   ifTrue: [ aString ]
+			   ifFalse: [ aString asInteger + 1 ])
 ]
 
 { #category : 'initialization' }
@@ -462,6 +585,16 @@ CwScenarioPlayer >> stepCall: anArray [
 	variables at: anArray first put: ([ self call: anArray second with: (anArray allButFirst: 2) ]
 			 on: CwError
 			 do: [ :error | CwPromise do: [ error copy signal ] ])
+]
+
+{ #category : 'steps' }
+CwScenarioPlayer >> stepClosed: anArray [
+
+	<scenarioStep: 'closed'>
+	| connection |
+	connection := raw at: anArray first.
+	self waitUntil: [ connection end isNotNil ].
+	records add: connection end
 ]
 
 { #category : 'steps' }
@@ -505,16 +638,16 @@ CwScenarioPlayer >> stepEnd: anArray [
 CwScenarioPlayer >> stepFails: anArray [
 
 	<scenarioStep: 'fails'>
-	anArray do: [ :each |
-			records add: ([
+	records addAll: ((self fetchAll: anArray) collect: [ :each |
+				 [
 					 {
 						 'succeeds'.
-						 (self describe: (self at: each) wait) } ]
+						 (self describe: each wait) } ]
 					 on: CwError
 					 do: [ :error |
 							 {
 								 'fails'.
-								 error name } ]) ]
+								 error name } ] ])
 ]
 
 { #category : 'steps' }
@@ -541,6 +674,13 @@ CwScenarioPlayer >> stepOnBroken: anArray [
 	(self at: anArray first) onBroken: [ :error |
 			(self logAt: anArray second) add: error messageText.
 			(anArray at: 3 ifAbsent: [ nil ]) ifNotNil: [ :name | (self at: name) release ] ]
+]
+
+{ #category : 'steps' }
+CwScenarioPlayer >> stepOpenGate: anArray [
+
+	<scenarioStep: 'openGate'>
+	gates add: anArray first
 ]
 
 { #category : 'steps' }
@@ -602,10 +742,28 @@ CwScenarioPlayer >> stepSend: anArray [
 ]
 
 { #category : 'steps' }
+CwScenarioPlayer >> stepSent: anArray [
+
+	<scenarioStep: 'sent'>
+	records add: (sessions last transport sent: anArray first)
+]
+
+{ #category : 'steps' }
 CwScenarioPlayer >> stepSet: anArray [
 
 	<scenarioStep: 'set'>
 	variables at: anArray first put: (self build: anArray second)
+]
+
+{ #category : 'steps' }
+CwScenarioPlayer >> stepSettled: anArray [
+
+	<scenarioStep: 'settled'>
+	| log |
+	log := self logAt: anArray second.
+	(self at: anArray first)
+		onSuccessDo: [ :value | log add: value ];
+		onFailureDo: [ :error | log add: error messageText ]
 ]
 
 { #category : 'steps' }
@@ -631,16 +789,12 @@ CwScenarioPlayer >> stepValue: anArray [
 
 { #category : 'steps' }
 CwScenarioPlayer >> stepWait: anArray [
-	"Ask for all of them before waiting: a batch goes out only once."
 
 	<scenarioStep: 'wait'>
-	| promises |
-	promises := anArray collect: [ :each | self at: each ].
-	promises do: [ :each | each fetch ].
-	promises do: [ :each |
-			records add: (self describe: ([ each wait ]
+	records addAll: ((self fetchAll: anArray) collect: [ :each |
+				 self describe: ([ each wait ]
 						  on: CwError
-						  do: [ :error | error ])) ]
+						  do: [ :error | error ]) ])
 ]
 
 { #category : 'private' }
@@ -648,12 +802,7 @@ CwScenarioPlayer >> tables [
 
 	^ OrderedDictionary newFromPairs: {
 			  'client'.
-			  (sessions
-				   collect: [ :each |
-						   {
-							   each importCount.
-							   each exportCount } ]
-				   as: Array).
+			  (sessions collect: [ :each | self tablesOf: each ] as: Array).
 			  'server'.
 			  (self stats at: 'sessions') }
 ]
@@ -666,6 +815,14 @@ CwScenarioPlayer >> tablesAreEmpty [
 	tables := self tables.
 	^ (tables at: 'client') size = (tables at: 'server') size and: [
 		  tables allSatisfy: [ :side | side allSatisfy: [ :each | each = #( 1 1 ) ] ] ]
+]
+
+{ #category : 'private' }
+CwScenarioPlayer >> tablesOf: aCwSession [
+
+	^ {
+		  aCwSession importCount.
+		  aCwSession exportCount }
 ]
 
 { #category : 'private' }

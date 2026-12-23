@@ -2,16 +2,26 @@
 // files, and what covers it here. `coverage.mjs` checks that none is missing, and writes
 // `docs/coverage.md` from this list.
 //
-// A line is the name of the test, then what covers it: names of scenarios of `scenarios.mjs`, and
-// tests of Pharo, such as `CwCallTest>>testCall`. A line of `out` has a reason instead.
+// A line of `by` is the name of the test, then what covers it: at least one scenario of
+// `scenarios.mjs`, and tests of Pharo, such as `CwCallTest>>testCall`. A line of `only` has no
+// scenario, so it says why none can show it. A line of `out` is not covered, and says why.
 
 const by = (name, ...covers) => ({ name, covers });
+const only = (name, reason, ...covers) => ({ name, reason, covers });
 const out = (name, reason) => ({ name, reason });
 
 const encodings = "Messages here are always text. The encoding levels are for transports of JavaScript that carry its values as they are.";
 const messagePort = "`MessagePort` is out of scope: it connects two windows or workers of one browser.";
 const sendFails = "A transport of Pharo writes in a process of its own, so `send:` itself cannot fail. The loss of the connection is reported later, and that is covered.";
 const localCalls = "Here a call on an object of the same image keeps the rules of a call that is sent, and gives the same error. So nothing changes when the object moves to the other side.";
+const sendFailsHere = "The transport itself fails here. No server can cause that.";
+const noSession = "A function that is called on its own, without a session. There is no other side.";
+const itsText = "How a stub prints itself. Nothing is sent.";
+const brokenLater = "npm 0.13.1 differs from the commit here: it also calls the block of an object that was released, so Node with Node cannot say what is right.";
+const streamInside = "A program holds the stream itself, never a stub of it that is broken or released: that exists only inside the library. The scenario \"the server writes objects\" shows what a program sees: a chunk that is refused is released.";
+const namesKept = "The two differ on purpose. A name such as `toString` is dangerous only in JavaScript, so Pharo keeps it, and Node drops it.";
+const constant = "A constant of the library. \"limits of every session\" shows the limits that another program can reach.";
+const clock = "The test gives the times itself, with a clock of its own. Over a real connection they are never twice the same.";
 
 export const files = {
   "index.test.ts": {
@@ -22,7 +32,7 @@ export const files = {
       by("throws an error for circular references", "CwValueTest>>testCycleIsAnError", "what cannot be sent"),
       by("can serialize complex nested structures", "CwValueTest>>testSequences", "CwValueTest>>testDictionaries", "values"),
       by("throws errors for malformed deserialization data", "CwValueTest>>testUnknownInstructions", "CwJsonTest>>testRefuseInvalidText", "damaged messages"),
-      by("can serialize large Uint8Array without stack overflow", "CwValueTest>>testLargeBytes"),
+      by("can serialize large Uint8Array without stack overflow", "CwValueTest>>testLargeBytes", "many bytes"),
       by("correctly serializes Uint8Array with trailing byte value 61", "CwValueTest>>testLargeBytes", "messages of a call"),
       by("strips base64 padding from serialized bytes", "CwValueTest>>testBytes", "messages of a call"),
       by("can serialize Uint8Array as legacy bytes without a type marker", "CwValueTest>>testBytes", "values"),
@@ -37,7 +47,7 @@ export const files = {
     ],
     "blob serialization": [
       by("rejects malformed blob wire values", "CwValueTest>>testBlobNeedsASession", "damaged messages"),
-      by("throws when serializing Blob without an RPC session", "CwValueTest>>testBlobNeedsASession"),
+      only("throws when serializing Blob without an RPC session", noSession, "CwValueTest>>testBlobNeedsASession"),
     ],
     "error serialization": [
       by("preserves dynamically-attached own properties", "CwErrorSendingTest>>testPropertiesArrive", "errors"),
@@ -46,7 +56,7 @@ export const files = {
       by("emits the legacy 3-element form when there are no extras", "CwValueTest>>testErrors", "messages of a call"),
       by("emits 5 elements with null stack when extras are present but stack is absent", "CwValueTest>>testErrorKeepsItsProperties", "messages of a call"),
       by("round-trips nested supported types inside props", "CwErrorSendingTest>>testPropertiesOfEveryKind", "errors"),
-      by("is decodable by a legacy 4-element decoder (new sender -> old receiver)", "CwValueTest>>testErrorKeepsItsProperties"),
+      by("is decodable by a legacy 4-element decoder (new sender -> old receiver)", "CwValueTest>>testErrorKeepsItsProperties", "messages of a call"),
       by("decodes legacy 3- and 4-element forms (old sender -> new receiver)", "CwValueTest>>testErrorsOfOlderPeers", "messages of a call"),
       by("throws when decoding an error with a malformed props bag", "CwValueTest>>testMalformedErrors", "damaged messages"),
       by("round-trips Error.cause", "CwErrorSendingTest>>testPropertiesArrive", "errors"),
@@ -57,32 +67,32 @@ export const files = {
       by("never throws even when every extra property is unsupported", "CwErrorSendingTest>>testPropertyWithAnObjectIsLeftOut", "CwErrorSendingTest>>testPropertiesOfEveryKind", "errors with values"),
     ],
     "": [
-      by("propagates async send failures from string transports", "CwBatchTest>>testCallAfterTheRequestFails", "CwWebSocketTest>>testConnectionBreaks"),
+      only("propagates async send failures from string transports", sendFailsHere, "CwBatchTest>>testCallAfterTheRequestFails", "CwWebSocketTest>>testConnectionBreaks"),
       out("propagates synchronous send failures from string transports", sendFails),
       out("propagates synchronous send failures from custom-encoding transports", encodings),
     ],
     "local stub": [
       by("supports wrapping an RpcTarget", "CwContainerTest>>testLocalStub", "a stub for something of the client"),
       by("supports wrapping a function", "CwLocalStubTest>>testBlock", "a stub for something of the client"),
-      by("supports wrapping an async function", "CwLocalStubTest>>testBlock"),
+      by("supports wrapping an async function", "CwLocalStubTest>>testBlock", "a function of the client that takes its time"),
       by("supports wrapping an arbitrary object", "CwLocalStubTest>>testDictionary", "a stub for something of the client"),
       by("supports wrapping an object with nested stubs", "CwLocalStubTest>>testDictionary", "a stub for something of the client"),
       by("supports wrapping an object with nested RpcTargets", "CwLocalStubTest>>testDictionary", "a stub for something of the client"),
       by("supports wrapping an object with nested functions", "CwLocalStubTest>>testDictionary", "a stub for something of the client"),
-      by("supports wrapping an object with nested async functions", "CwLocalStubTest>>testDictionary"),
+      by("supports wrapping an object with nested async functions", "CwLocalStubTest>>testDictionary", "a function of the client that takes its time"),
       by("supports wrapping an RpcTarget with nested stubs", "an object behind a property"),
       by("supports wrapping an RpcTarget with nested RpcTargets", "an object behind a property"),
       by("returns undefined when accessing nonexistent properties", "CwLocalStubTest>>testNothingAtAName", "unknown names", "properties"),
-      by("exposes only prototype properties for RpcTarget, not instance properties", "CwInterfaceTest>>testNothingOfAnOrdinaryClass", "CwAttackTest>>testAttacks"),
-      by("does not expose private methods starting with #", "CwInterfaceTest>>testNothingOfAnOrdinaryClass", "CwAttackTest>>testAttacks"),
+      by("exposes only prototype properties for RpcTarget, not instance properties", "CwInterfaceTest>>testNothingOfAnOrdinaryClass", "CwAttackTest>>testAttacks", "what an object keeps for itself"),
+      by("does not expose private methods starting with #", "CwInterfaceTest>>testNothingOfAnOrdinaryClass", "CwAttackTest>>testAttacks", "what an object keeps for itself"),
       by("supports map() on nulls", "CwMapTest>>testNullAndUndefined", "map over something else"),
       by("supports map() on arrays", "CwMapTest>>testLocalValue", "a stub for something of the client"),
       by("supports nested map()", "CwMapTest>>testNested", "map inside of map"),
-      by("overrides toString() to at least specify the type", "CwLocalStubTest>>testPrintString"),
+      only("overrides toString() to at least specify the type", itsText, "CwLocalStubTest>>testPrintString"),
     ],
     "stub disposal": [
       by("disposes nested stubs and RpcTargets when wrapping an object", "CwLocalStubTest>>testReleaseOfADictionary", "a stub for something of the client is released"),
-      by("only calls RpcTarget disposer when wrapping an RpcTarget with nested stubs", "CwLocalStubTest>>testReleaseOfAnObjectLeavesItsStubs"),
+      by("only calls RpcTarget disposer when wrapping an RpcTarget with nested stubs", "CwLocalStubTest>>testReleaseOfAnObjectLeavesItsStubs", "release an object that holds another one"),
       by("only disposes RpcTarget when all dups are disposed", "CwLocalStubTest>>testReleaseOfDups", "a stub for something of the client is released"),
       by("makes disposal idempotent - duplicate dispose calls don't affect refcount", "CwLocalStubTest>>testReleaseOfDups", "a stub for something of the client is released"),
     ],
@@ -94,7 +104,7 @@ export const files = {
       by("round-trips heavyweight-but-supported types attached to errors", "CwErrorSendingTest>>testPropertiesOfEveryKind", "errors with values"),
       by("silently drops stub-valued error properties without leaking capabilities", "CwErrorSendingTest>>testPropertyWithAnObjectIsLeftOut", "errors with values"),
       by("drops the whole error property when a stub is nested inside an unserializable value", "CwErrorSendingTest>>testPropertyIsLeftOutAsAWhole", "errors with values"),
-      by("supports .then(), .catch(), and .finally() on RPC promises", "CwCallTest>>testOnSuccessAndOnFailure"),
+      by("supports .then(), .catch(), and .finally() on RPC promises", "CwCallTest>>testOnSuccessAndOnFailure", "blocks for a result"),
       by("throws error when trying to send non-serializable argument", "CwCallTest>>testArgumentThatCannotBeSent", "what cannot be sent"),
       by("throws error when trying to return non-serializable result", "CwCallTest>>testResultThatCannotBeSent", "what cannot be sent"),
       by("does not expose common Object properties on RpcTarget", "inherited names", "CwAttackTest>>testAttacks"),
@@ -121,7 +131,7 @@ export const files = {
       by("rejects a promise in a Set passed to a local stub", "CwContainerTest>>testPromiseInASetForALocalStub", "sets and maps for something of the client"),
       by("rejects a Blob sent inside a Set", "sets and maps", "CwContainerTest>>testBlobInASet"),
       by("rejects a Blob in a Set returned to the caller", "sets and maps"),
-      by("rejects a Set containing a Blob in plain serialize()", "CwContainerTest>>testBlobInASetForALocalStub"),
+      only("rejects a Set containing a Blob in plain serialize()", noSession, "CwContainerTest>>testBlobInASetForALocalStub"),
       out("accepts a Blob in a Set passed to a local stub", localCalls),
       by("accepts a promise nested inside a Set element", "sets and maps", "CwContainerTest>>testPromiseInsideAnElementOfASet"),
       by("accepts a stub sent inside a Set", "sets and maps", "CwContainerTest>>testStubInASet"),
@@ -140,7 +150,7 @@ export const files = {
       by("rejects a promise key in a Map passed to a local stub", "CwContainerTest>>testPromiseInASetForALocalStub", "sets and maps for something of the client"),
       by("rejects a Blob sent as a Map key", "sets and maps"),
       by("rejects a Blob key in a Map returned to the caller", "CwContainerTest>>testBlobAsAKeyInAResult", "an object as a key in a result"),
-      by("rejects a Map with a Blob key in plain serialize()", "CwContainerTest>>testBlobInASetForALocalStub"),
+      only("rejects a Map with a Blob key in plain serialize()", noSession, "CwContainerTest>>testBlobInASetForALocalStub"),
       out("accepts a Blob key in a Map passed to a local stub", localCalls),
       by("accepts a stub sent as a Map key", "sets and maps"),
       by("accepts a stub pointing back at the peer as a Map key", "sets and maps"),
@@ -152,7 +162,7 @@ export const files = {
       by("supports map() on nulls", "map over something else"),
       by("supports map() on arrays", "map over an array", "map with a captured object", "a stub for something of the client"),
       by("supports nested map()", "map inside of map"),
-      by("releases a stub passed in a call made by the callback", "CwMapTest>>testStubPassedByTheBlockIsReleased"),
+      by("releases a stub passed in a call made by the callback", "CwMapTest>>testStubPassedByTheBlockIsReleased", "map that passes an object on"),
     ],
     "stub disposal over RPC": [
       by("disposes remote RpcTarget when stub is disposed", "release an object of the server"),
@@ -178,29 +188,29 @@ export const files = {
     ],
     "onRpcBroken": [
       by("signals when the connection is lost", "the connection breaks", "CwBrokenTest>>testOrderWhenTheConnectionIsLost"),
-      by("does not call back for capabilities disposed before the connection is lost", "CwBrokenTest>>testNothingAfterTheRelease"),
+      only("does not call back for capabilities disposed before the connection is lost", brokenLater, "CwBrokenTest>>testNothingAfterTheRelease"),
       by("calls back for a capability disposed by an earlier callback", "CwBrokenTest>>testReleaseByAnEarlierBlock", "who hears that the connection breaks"),
       by("callbacks are retained by dups", "CwBrokenTest>>testDupKeepsTheBlock", "who hears that the connection breaks"),
-      by("calls back for a parameter stub only if a dup outlives the call", "CwBrokenTest>>testArgumentThatOutlivesTheCall"),
-      by("calls back for callbacks registered while the session is aborting", "CwBrokenTest>>testBlockGivenAfterTheEnd"),
-      by("calls back for a capability disposed while the session is aborting", "CwBrokenTest>>testReleaseByAnEarlierBlock"),
+      only("calls back for a parameter stub only if a dup outlives the call", brokenLater, "CwBrokenTest>>testArgumentThatOutlivesTheCall"),
+      only("calls back for callbacks registered while the session is aborting", brokenLater, "CwBrokenTest>>testBlockGivenAfterTheEnd"),
+      only("calls back for a capability disposed while the session is aborting", brokenLater, "CwBrokenTest>>testReleaseByAnEarlierBlock"),
     ],
     "PromiseStubHook": [
       by("disposes copied call arguments when the backing promise rejects", "CwLocalStubTest>>testArgumentsOfACallThatFails", "a promise of the client that fails"),
-      by("disposes copied stream arguments when the backing promise rejects", "CwLocalStubTest>>testArgumentsOfACallThatFails"),
+      only("disposes copied stream arguments when the backing promise rejects", streamInside, "CwLocalStubTest>>testArgumentsOfACallThatFails"),
       by("delivers a call initiated before disposal", "CwLocalStubTest>>testCallBeforeTheRelease", "a promise of the client that is released early"),
-      by("disposes copied call arguments when the destination hook is broken", "CwLocalStubTest>>testArgumentsOfACallThatFails"),
-      by("disposes copied stream arguments when the destination hook is broken", "CwWritableStreamTest>>testReleasedStreamReleasesItsArguments"),
+      by("disposes copied call arguments when the destination hook is broken", "CwLocalStubTest>>testArgumentsOfACallThatFails", "arguments of calls after the connection broke"),
+      only("disposes copied stream arguments when the destination hook is broken", streamInside, "CwWritableStreamTest>>testReleasedStreamReleasesItsArguments"),
       by("disposes copied call arguments when the local call path fails", "CwLocalStubTest>>testArgumentsOfACallThatFails", "arguments of a call that fails here"),
-      by("disposes map captures when the destination hook is broken", "CwLocalStubTest>>testCapturesOfAMapThatFails"),
+      by("disposes map captures when the destination hook is broken", "CwLocalStubTest>>testCapturesOfAMapThatFails", "arguments of calls after the connection broke"),
       ...["leaves call args ownership with a resolved callee whose call() throws synchronously", "leaves stream args ownership with a resolved callee whose call() throws synchronously",
         "default stream() disposes the result hook when pull() throws synchronously",
       ].map(name => out(name, "It tests how the classes of the JavaScript library share their work, with a class made for the test. Nothing of it can be seen from outside.")),
     ],
     "RpcImportHook argument disposal": [
       by("call() disposes owned args when argument serialization fails", "CwLocalStubTest>>testArgumentsThatCannotBeSent", "what cannot be sent"),
-      by("stream() disposes owned args when argument serialization fails", "CwWritableStreamTest>>testChunkThatCannotBeSent"),
-      by("stream() disposes owned args once the call is sent", "CwWritableStreamTest>>testStubInChunk"),
+      by("stream() disposes owned args when argument serialization fails", "CwWritableStreamTest>>testChunkThatCannotBeSent", "the server writes objects"),
+      by("stream() disposes owned args once the call is sent", "CwWritableStreamTest>>testStubInChunk", "the server writes objects"),
     ],
     "forwarding calls to a stub from another session": [
       by("releases a forwarded stub once the callee releases it", "a stub of another server that this one keeps"),
@@ -210,22 +220,22 @@ export const files = {
       by("doesn't reject a forwarded promise that came from another session", "CwPassingTest>>testPromisesThroughAProgramInTheMiddle", "promises through a program in the middle"),
     ],
     "constructing RpcPromise from a promise": [
-      by("pipelines through a pending promise without pulling the resolution", "CwLocalStubTest>>testOnlyTheLastResultIsFetched"),
+      by("pipelines through a pending promise without pulling the resolution", "CwLocalStubTest>>testOnlyTheLastResultIsFetched", "only the last result is asked for"),
       by("queues calls made before resolution and delivers them in order", "a promise that the client makes", "CwLocalStubTest>>testCallsWaitForTheResult"),
       by("accepts a promise for a target, a remote stub, or a plain value", "CwLocalStubTest>>testResultsOfEveryKind", "a promise of the client for every kind of value"),
       by("awaiting the RpcPromise yields the resolution", "CwLocalStubTest>>testResultsOfEveryKind", "a promise of the client for every kind of value"),
       by("reports rejection to queued calls, await, and onRpcBroken", "CwLocalStubTest>>testRejection", "a promise of the client that fails"),
-      by("does not report an unhandled rejection for an unused promise", "CwLocalStubTest>>testRejection"),
-      by("does not report an unhandled rejection for a disposed, unawaited queued call", "CwLocalStubTest>>testRejection"),
-      by("does not report an unhandled rejection for a disposed, unawaited map() result", "CwLocalStubTest>>testRejection"),
+      by("does not report an unhandled rejection for an unused promise", "CwLocalStubTest>>testRejection", "a promise of the client that fails"),
+      by("does not report an unhandled rejection for a disposed, unawaited queued call", "CwLocalStubTest>>testRejection", "a promise of the client that fails"),
+      by("does not report an unhandled rejection for a disposed, unawaited map() result", "CwLocalStubTest>>testRejection", "a promise of the client that fails"),
       by("releases a stub passed in a call made through the promise", "CwLocalStubTest>>testStubAsAnArgumentThroughAPromise", "a promise of the client for every kind of value"),
       by("disposes the eventual target when disposed before resolution", "CwLocalStubTest>>testReleaseBeforeTheResult", "a promise of the client that is released early"),
       by("delivers a call initiated before disposal", "CwLocalStubTest>>testCallBeforeTheRelease", "a promise of the client that is released early"),
-      by("keeps an adopted RpcPromise lazy", "CwLocalStubTest>>testOnlyTheLastResultIsFetched"),
-      by("transmits nothing when constructed from a remote property promise", "CwLocalStubTest>>testPropertyIsReadWhenItIsNeeded"),
+      by("keeps an adopted RpcPromise lazy", "CwLocalStubTest>>testOnlyTheLastResultIsFetched", "only the last result is asked for"),
+      by("transmits nothing when constructed from a remote property promise", "CwLocalStubTest>>testPropertyIsReadWhenItIsNeeded", "only the last result is asked for"),
       ...["does not invoke a local getter when constructed from a property promise", "consumes the source when adopting an existing RpcPromise",
       ].map(name => out(name, "In Pharo nobody makes a promise out of another promise: a `CwPromise` is used as it is.")),
-      by("stays lazy when a deferred promise is resolved with dup()", "CwLocalStubTest>>testOnlyTheLastResultIsFetched"),
+      by("stays lazy when a deferred promise is resolved with dup()", "CwLocalStubTest>>testOnlyTheLastResultIsFetched", "only the last result is asked for"),
       ...["preserves brokenness of a bare stub it was constructed from", "keeps disposal idempotent when constructed from a bare stub", "resolves when awaited after construction from a bare local stub",
       ].map(name => out(name, "In Pharo nobody makes a promise out of a stub: a `CwStub` is used as it is.")),
     ],
@@ -247,17 +257,17 @@ export const files = {
       by("aborts stream on disconnect without close", "CwWritableStreamTest>>testDisconnect", "the server writes, and the connection breaks"),
       by("handles abort() from receiver", "the server stops writing"),
       by("can send WritableStream in nested object", "the server writes"),
-      by("handles multiple concurrent writes efficiently", "CwWritableStreamTest>>testSlowBlock"),
-      by("applies backpressure when window fills up", "CwWritableStreamTest>>testWriterWaits"),
+      by("handles multiple concurrent writes efficiently", "CwWritableStreamTest>>testSlowBlock", "the server writes faster than the client reads"),
+      by("applies backpressure when window fills up", "CwWritableStreamTest>>testWriterWaits", "the server writes faster than the client reads"),
       out("applies backpressure when custom transport omits stream message size (jsonCompatible)", encodings),
       out("applies backpressure when custom transport omits stream message size (structuredClonable)", encodings),
       out("uses the size reported by a custom transport's send() for flow control", encodings),
       by("uses stream messages instead of push+pull+release", "CwWritableStreamTest>>testMessages", "messages of a stream"),
-      by("unblocks a backpressure-blocked write when an in-flight write errors", "CwWritableStreamTest>>testErrorFreesTheWriter"),
+      by("unblocks a backpressure-blocked write when an in-flight write errors", "CwWritableStreamTest>>testErrorFreesTheWriter", "an error frees a writer that waits"),
     ],
     "WritableStream stub argument disposal": [
-      by("disposes copied call arguments when a WritableStream call is invalid", "CwWritableStreamTest>>testInvalidCallReleasesItsArguments"),
-      by("disposes copied call arguments when the WritableStream stub was disposed", "CwWritableStreamTest>>testReleasedStreamReleasesItsArguments"),
+      by("disposes copied call arguments when a WritableStream call is invalid", "CwWritableStreamTest>>testInvalidCallReleasesItsArguments", "messages of a stream"),
+      only("disposes copied call arguments when the WritableStream stub was disposed", streamInside, "CwWritableStreamTest>>testReleasedStreamReleasesItsArguments"),
     ],
     "transport encoding levels": [
       out("round-trips native types over a jsonCompatible transport", encodings),
@@ -301,15 +311,15 @@ export const files = {
       by("round-trips a Blob with no MIME type", "blobs"),
       by("preserves every possible byte value through the pipe", "blobs"),
       by("can send a large Blob over RPC", "blobs"),
-      by("can pass a Blob through a local (loopback) stub", "CwBlobTest>>testLocalStub"),
+      by("can pass a Blob through a local (loopback) stub", "CwBlobTest>>testLocalStub", "a blob for a function of the client"),
       by("disposing a result containing a Blob does not throw", "a blob that nobody waits for", "CwBlobTest>>testReleaseUnread"),
       by("is encoded as a readable pipe on the wire", "CwBlobTest>>testMessages", "messages of a stream"),
     ],
     "deserialization and transport correctness": [
-      by("does not let serialized error properties override Object.prototype members", "CwValueTest>>testErrorWithNamesOfJavaScript"),
-      by("does not let an error type name resolve to an Object.prototype member (type confusion)", "CwValueTest>>testErrorWithNamesOfJavaScript"),
+      only("does not let serialized error properties override Object.prototype members", namesKept, "CwValueTest>>testErrorWithNamesOfJavaScript"),
+      only("does not let an error type name resolve to an Object.prototype member (type confusion)", namesKept, "CwValueTest>>testErrorWithNamesOfJavaScript"),
       by("delivers the unwrapped abort reason to onRpcBroken (not the payload wrapper)", "CwBrokenTest>>testReasonOfAnAbort", "the server ends the session"),
-      by("truncates an over-long WebSocket close reason on a code-point boundary", "CwWebSocketTest>>testReasonIsCutBetweenCharacters"),
+      by("truncates an over-long WebSocket close reason on a code-point boundary", "CwWebSocketTest>>testReasonIsCutBetweenCharacters", "the reason of a close frame"),
     ],
     "settled import references": [
       by("does not cite a released import id after the reference has settled", "a result that arrived is used again"),
@@ -331,31 +341,31 @@ export const files = {
       by("honors a per-session override of maxDepth", "CwAttackTest>>testLimitsOfOneSession", "limits of one session"),
       by("does not reset depth across nested call arguments", "CwAttackTest>>testLimitsOfOneSession", "CwAttackTest>>testAttacks", "limits of one session"),
       by("accepts nested call arguments within the default depth limit", "CwAttackTest>>testNestingThatIsAllowed", "limits of every session"),
-      by("accepts near-limit call arguments that the default sender can serialize", "CwAttackTest>>testNestingThatIsAllowed"),
+      by("accepts near-limit call arguments that the default sender can serialize", "CwAttackTest>>testNestingThatIsAllowed", "limits of every session"),
     ],
     "message size limits": [
       by("aborts the session on a message over the size limit", "CwAttackTest>>testMessageThatIsTooLong", "limits of one session"),
       by("does not abort on a message under the size limit", "CwAttackTest>>testMessageThatIsTooLong", "limits of one session"),
     ],
     "limits backwards compatibility": [
-      by("DEFAULT_LIMITS has the documented values", "CwAttackTest>>testDefaultLimits"),
-      by("standalone deserialize round-trips normal values unchanged with no config", "CwReferenceVectorsTest>>testReadAndWriteAgain"),
-      by("a session constructed with no options behaves exactly as before", "CwAttackTest>>testDefaultLimits"),
-      by("a session constructed with an empty options object behaves identically", "CwAttackTest>>testDefaultLimits"),
+      only("DEFAULT_LIMITS has the documented values", constant, "CwAttackTest>>testDefaultLimits"),
+      by("standalone deserialize round-trips normal values unchanged with no config", "CwReferenceVectorsTest>>testReadAndWriteAgain", "values"),
+      by("a session constructed with no options behaves exactly as before", "CwAttackTest>>testDefaultLimits", "limits of every session"),
+      by("a session constructed with an empty options object behaves identically", "CwAttackTest>>testDefaultLimits", "limits of every session"),
     ],
   },
   "flow-control.test.ts": {
     "FlowController": [
-      by("blocks when window is full", "CwFlowControllerTest>>testBlocksWhenTheWindowIsFull"),
-      by("unblocks after ack frees space", "CwFlowControllerTest>>testGoesOnAfterAnAnswer"),
-      by("window grows during startup", "CwFlowControllerTest>>testWindowGrowsAtTheStart"),
-      by("exits startup after window growth plateaus", "CwFlowControllerTest>>testStartEnds"),
-      by("steady-state window converges near BDP", "CwFlowControllerTest>>testWindowSettlesAboveWhatTheLineHolds"),
-      by("window does not shrink when app-limited", "CwFlowControllerTest>>testWindowStaysWhenLittleIsWritten"),
-      by("window shrinks when pipe bandwidth decreases", "CwFlowControllerTest>>testWindowShrinksWhenTheLineGetsSlower"),
-      by("onError restores bytesInFlight without changing window", "CwFlowControllerTest>>testFailedWriteLeavesTheWindow"),
-      by("growth collar limits window increase to growthFactor per RTT", "CwFlowControllerTest>>testWindowAtMostDoublesInARoundTrip"),
-      by("minimum window is enforced", "CwFlowControllerTest>>testWindowHasAMinimum"),
+      only("blocks when window is full", clock, "CwFlowControllerTest>>testBlocksWhenTheWindowIsFull"),
+      only("unblocks after ack frees space", clock, "CwFlowControllerTest>>testGoesOnAfterAnAnswer"),
+      only("window grows during startup", clock, "CwFlowControllerTest>>testWindowGrowsAtTheStart"),
+      only("exits startup after window growth plateaus", clock, "CwFlowControllerTest>>testStartEnds"),
+      only("steady-state window converges near BDP", clock, "CwFlowControllerTest>>testWindowSettlesAboveWhatTheLineHolds"),
+      only("window does not shrink when app-limited", clock, "CwFlowControllerTest>>testWindowStaysWhenLittleIsWritten"),
+      only("window shrinks when pipe bandwidth decreases", clock, "CwFlowControllerTest>>testWindowShrinksWhenTheLineGetsSlower"),
+      only("onError restores bytesInFlight without changing window", clock, "CwFlowControllerTest>>testFailedWriteLeavesTheWindow"),
+      only("growth collar limits window increase to growthFactor per RTT", clock, "CwFlowControllerTest>>testWindowAtMostDoublesInARoundTrip"),
+      only("minimum window is enforced", clock, "CwFlowControllerTest>>testWindowHasAMinimum"),
     ],
   },
 };

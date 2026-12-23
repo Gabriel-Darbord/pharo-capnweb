@@ -37,8 +37,8 @@ The check runs:
 
 - **`vectors.mjs --check`**. The table `SERIALIZE_TEST_CASES` of the reference has one line for each form of a value. The script reads the table from the source, and compares it with `CwReferenceVectors`. A Pharo test reads and writes each line, and must get the same text. No line is left out.
 - **`vitest run`**. The tests of the reference that need a real server run unchanged, against a server of Pharo.
-- **`four-ways.mjs`**. The scenarios of `scenarios.mjs` run with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo. The values, the errors, the number of HTTP requests, and what is left in the tables at the end must be the same. At the end, each table holds only the main object.
-- **`coverage.mjs`**. [Every test of the reference](coverage.md) has a scenario or a Pharo test, or a reason why it is left out.
+- **`four-ways.mjs`**. The scenarios of `scenarios.mjs` run with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo. The values, the errors, the number of HTTP requests, and what is left in the tables at the end must be the same. At the end of a session, each table holds only the main object. A batch is watched on both sides: the client must have given everything back, and the server must hold exactly what the batch named. When the batch is over, the library of Pharo has emptied its tables, and the reference has not. After one scenario the reference keeps an object by a mistake: `scenarios.mjs` says exactly which one, and Pharo must not keep it.
+- **`coverage.mjs`**. [Every test of the reference](coverage.md) has a scenario, or a Pharo test and a reason why no scenario can show it, or a reason why it is left out.
 - **`page.mjs`**. The script of the page in the README runs, with Node in place of a browser.
 
 ## Add a scenario
@@ -46,7 +46,7 @@ The check runs:
 1. Write it in `interop/scenarios.mjs`. The steps are explained there. A new step needs a method in `client.mjs` and one in `CwScenarioPlayer`. A new method of the server goes into `target.mjs` and `CwScenarioTarget`.
 2. Write the outcomes of Node with Node to a file: `node four-ways.mjs --write scenarios.json`.
 3. Generate `CwScenarios` from it, so that the Pharo tests know them without Node: `CwScenarios generateFrom: 'scenarios.json' asFileReference`.
-4. Name the scenario in `coverage-list.mjs`, and run `node coverage.mjs --write`.
+4. If it covers a test of the reference, name it there in `coverage-list.mjs`, and run `node coverage.mjs --write`.
 
 ## Hostile peers
 

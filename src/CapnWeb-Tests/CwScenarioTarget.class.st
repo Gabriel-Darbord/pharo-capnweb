@@ -1,7 +1,7 @@
 "
 I am the object that the scenarios call. `ScenarioTarget`, in `interop/target.mjs`, is the same in JavaScript: a change here needs one there. Every session gets an object of its own.
 
-`released` counts my counters that the other side gave back, `list` keeps what `append:` got, and `held` is a stub that outlives the call that brought it.
+`made` counts the counters that I gave away, and `released` those that the other side gave back. `list` keeps what `append:` got, and `held` is a stub that outlives the call that brought it. `written` counts the chunks that `writeMuch` has begun.
 "
 Class {
 	#name : 'CwScenarioTarget',
@@ -9,7 +9,9 @@ Class {
 	#instVars : [
 		'released',
 		'list',
-		'held'
+		'held',
+		'made',
+		'written'
 	],
 	#category : 'CapnWeb-Tests-Interop',
 	#package : 'CapnWeb-Tests',
@@ -159,6 +161,15 @@ CwScenarioTarget >> counter: anInteger after: milliseconds [
 ]
 
 { #category : 'objects' }
+CwScenarioTarget >> counterInObject [
+
+	<capnwebCall: 'counterInObject'>
+	^ OrderedDictionary newFromPairs: {
+			  'counter'.
+			  (self makeCounter: 1) }
+]
+
+{ #category : 'objects' }
 CwScenarioTarget >> countersAsKeys [
 
 	<capnwebCall: 'countersAsKeys'>
@@ -275,7 +286,9 @@ CwScenarioTarget >> incrementSet: aCwSet [
 CwScenarioTarget >> initialize [
 
 	super initialize.
+	made := 0.
 	released := 0.
+	written := 0.
 	list := OrderedCollection new
 ]
 
@@ -287,6 +300,16 @@ CwScenarioTarget >> later: anObject after: anInteger [
 	^ CwPromise do: [
 			  anInteger milliSeconds wait.
 			  anObject ]
+]
+
+{ #category : 'objects' }
+CwScenarioTarget >> left [
+	"How many counters somebody still holds, once nothing changes any more."
+
+	<capnwebCall: 'left'>
+	^ CwPromise do: [
+			  30 milliSeconds wait.
+			  made - released ]
 ]
 
 { #category : 'callbacks' }
@@ -308,8 +331,18 @@ CwScenarioTarget >> listener [
 CwScenarioTarget >> makeCounter: anInteger [
 
 	<capnwebCall: 'makeCounter'>
+	made := made + 1.
 	^ (CwScenarioCounter from: anInteger)
 		  whenGone: [ released := released + 1 ];
+		  yourself
+]
+
+{ #category : 'objects' }
+CwScenarioTarget >> makeKeeper [
+
+	<capnwebCall: 'makeKeeper'>
+	^ (CwScenarioKeeper on: (self makeCounter: 1))
+		  whenGone: [ list add: 'the keeper is gone' ];
 		  yourself
 ]
 
@@ -325,6 +358,13 @@ CwScenarioTarget >> makeTwins [
 			  counter.
 			  'other'.
 			  counter }
+]
+
+{ #category : 'streams' }
+CwScenarioTarget >> makeWritable [
+
+	<capnwebCall: 'makeWritable'>
+	^ CwWritableStream do: [ :chunk |  ]
 ]
 
 { #category : 'lists' }
@@ -423,6 +463,13 @@ CwScenarioTarget >> returnUndefined [
 	^ CwUndefined default
 ]
 
+{ #category : 'not exposed' }
+CwScenarioTarget >> secret [
+	"The other side must not reach me: I have no pragma."
+
+	^ 'swordfish'
+]
+
 { #category : 'objects' }
 CwScenarioTarget >> setOfCounters [
 
@@ -448,6 +495,15 @@ CwScenarioTarget >> sizeOf: aCwBlob [
 	^ {
 		  aCwBlob type.
 		  aCwBlob size }
+]
+
+{ #category : 'values' }
+CwScenarioTarget >> sizeOfBytes: aByteArray [
+
+	<capnwebCall: 'sizeOfBytes'>
+	^ {
+		  aByteArray size.
+		  aByteArray last }
 ]
 
 { #category : 'values' }
@@ -663,6 +719,26 @@ CwScenarioTarget >> writeAndWait: aCwWritableStream [
 ]
 
 { #category : 'streams' }
+CwScenarioTarget >> writeAtOnce: aCwWritableStream chunks: anArray [
+	"Give all chunks to the stream before the first one is written."
+
+	<capnwebCall: 'writeAtOnce'>
+	^ self writeTo: aCwWritableStream chunks: anArray
+]
+
+{ #category : 'streams' }
+CwScenarioTarget >> writeCountersTo: aCwWritableStream count: anInteger [
+
+	<capnwebCall: 'writeCounters'>
+	^ [
+		  1 to: anInteger do: [ :each | aCwWritableStream nextPut: { (self makeCounter: each) } ].
+		  aCwWritableStream close.
+		  'written' ]
+		  on: CwError
+		  do: [ :error | error messageText ]
+]
+
+{ #category : 'streams' }
 CwScenarioTarget >> writeNested: aDictionary [
 
 	<capnwebCall: 'writeNested'>
@@ -679,6 +755,35 @@ CwScenarioTarget >> writeTo: aCwWritableStream chunks: anArray [
 ]
 
 { #category : 'streams' }
+CwScenarioTarget >> writeTo: aCwWritableStream size: aSize count: anInteger [
+
+	<capnwebCall: 'writeMuch'>
+	| chunk |
+	chunk := String new: aSize withAll: $x.
+	written := 0.
+	anInteger timesRepeat: [
+			written := written + 1.
+			aCwWritableStream nextPut: chunk ].
+	aCwWritableStream close.
+	^ 'written'
+]
+
+{ #category : 'streams' }
+CwScenarioTarget >> writeUnsendableTo: aCwWritableStream [
+
+	<capnwebCall: 'writeUnsendable'>
+	^ [
+		  aCwWritableStream
+			  nextPut: {
+					  (self makeCounter: 1).
+					  Object new };
+			  flush.
+		  'no error' ]
+		  on: CwError
+		  do: [ :error | error name ]
+]
+
+{ #category : 'streams' }
 CwScenarioTarget >> writeUntilError: aCwWritableStream [
 
 	<capnwebCall: 'writeUntilError'>
@@ -688,4 +793,18 @@ CwScenarioTarget >> writeUntilError: aCwWritableStream [
 		  'no error' ]
 		  on: CwError
 		  do: [ :error | error messageText ]
+]
+
+{ #category : 'streams' }
+CwScenarioTarget >> written [
+	"How many chunks `writeMuch` has begun, once it has to wait."
+
+	<capnwebCall: 'written'>
+	^ CwPromise do: [
+			  | before |
+			  [
+				  before := written.
+				  50 milliSeconds wait.
+				  before = written ] whileFalse.
+			  before ]
 ]

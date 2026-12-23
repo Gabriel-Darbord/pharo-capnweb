@@ -4,7 +4,8 @@
 //     PHARO_SERVER=127.0.0.1:8080 node four-ways.mjs --write scenarios.json
 //
 // `CwScenarioServer startOn: 8080` is the server of Pharo. `--write` keeps the scenarios and the
-// outcomes of Node with Node in a file, from which `CwScenarios` is generated.
+// outcomes of Node with Node in a file, from which `CwScenarios` is generated. The tables in it are
+// those that Pharo with Pharo must have.
 
 import { writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -25,14 +26,30 @@ async function playInPharo(address, scenario) {
   return response.json();
 }
 
-// The outcome that the others must reach. A client of Node may keep more than it should.
-function expectedFrom(outcome, { keptByNode }) {
-  if (!keptByNode) return outcome;
-  const empty = tables => tables.map(() => [1, 1]);
-  return { ...outcome, tables: { client: empty(outcome.tables.client), server: empty(outcome.tables.server) } };
+// The tables that Node with Node must have left. A table with [1, 1] holds only the main objects.
+//
+// - The scenario ended the session: nobody asks what the dead one counts. The server may have others.
+// - A batch: the client gave everything back. The server never hears of it, so it holds what the batch
+//   named, and `client.mjs` checks that it is no more than that. Nothing in the reference ends that
+//   session, so it holds the same for as long as it lives.
+// - `keptByNode` names the exact tables after a known mistake of the reference.
+function tablesOfNode({ tables }, { ends, keptByNode }) {
+  if (ends) return { server: tables.server.map(() => [1, 1]) };
+  if (tables.ended) return { client: [[1, 1]], server: tables.server, ended: tables.server };
+  if (keptByNode) return keptByNode;
+  const sessions = Math.max(1, tables.client.length);
+  return { client: Array(sessions).fill([1, 1]), server: Array(sessions).fill([1, 1]) };
 }
 
-const keepsNothing = ({ tables }) => Object.values(tables ?? {}).flat(2).every(each => each === 1);
+// The outcome that a pair must reach. The library of Pharo does not make the mistake, and empties both
+// sides of a batch when it is over.
+function expectedFrom(outcome, { keptByNode }, client, server) {
+  const tables = { ...outcome.tables };
+  if (tables.ended && client === "Pharo") tables.client = [[0, 0]];
+  if (tables.ended && server === "Pharo") tables.ended = [[0, 0]];
+  if (keptByNode && client === "Pharo") Object.assign(tables, { client: [[1, 1]], server: [[1, 1]] });
+  return { ...outcome, tables };
+}
 
 // Two mistakes of the reference with values that cannot be sent: it throws a second time while it
 // cleans up, where nobody can catch it.
@@ -60,18 +77,16 @@ for (const scenario of chosen) {
     "Pharo calls Node": await playInPharo(node.address, scenario),
     "Pharo calls Pharo": await playInPharo(pharo, scenario),
   };
-  const outcomes = Object.fromEntries(Object.entries(truth).map(([name, each]) => [name, expectedFrom(each, scenario)]));
-  recorded.push(JSON.stringify({ scenario, outcomes }));
+  const outcomes = {};
   for (const [name, outcome] of Object.entries(truth)) {
-    count++;
-    if (outcome.failure || !(scenario.keptByNode || keepsNothing(outcome))) {
-      wrong++;
-      console.log(`Node calls Node: ${name}\n  got      ${JSON.stringify(outcome)}`);
-    }
+    check("Node calls Node", name, outcome, outcome.failure ? "no failure" : { ...outcome, tables: tablesOfNode(outcome, scenario) });
     for (const [pair, played] of Object.entries(others)) {
-      check(pair, name, played[name], pair === "Node calls Pharo" ? outcome : outcomes[name]);
+      const [client, server] = pair.split(" calls ");
+      check(pair, name, played[name], expectedFrom(outcome, scenario, client, server));
     }
+    outcomes[name] = expectedFrom(outcome, scenario, "Pharo", "Pharo");
   }
+  recorded.push(JSON.stringify({ scenario, outcomes }));
 }
 node.stop();
 

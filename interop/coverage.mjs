@@ -47,6 +47,17 @@ function checkNames() {
 }
 
 const isPharoTest = cover => cover.includes(">>");
+const hasScenario = test => test.covers?.some(cover => !isPharoTest(cover)) ?? false;
+
+// Only a scenario compares the two libraries. A test without one says why, and one with a scenario
+// needs no excuse.
+function checkReasons() {
+  for (const { tests } of groups) for (const test of tests) {
+    if (hasScenario(test) && test.reason) wrong.push(`It has a scenario and a reason for having none: ${test.name}`);
+    if (!hasScenario(test) && !test.reason) wrong.push(`Neither a scenario nor a reason: ${test.name}`);
+    if (test.covers?.length === 0) wrong.push(`Nothing covers it: ${test.name}`);
+  }
+}
 
 function checkCovers() {
   const known = new Set(scenarios.map(scenario => scenario.name));
@@ -62,10 +73,12 @@ function checkCovers() {
 function page() {
   const all = groups.flatMap(({ tests }) => tests);
   const covered = all.filter(test => test.covers);
-  const fourWays = covered.filter(test => test.covers.some(cover => !isPharoTest(cover)));
+  const fourWays = covered.filter(hasScenario);
   const link = `https://github.com/cloudflare/capnweb/blob/${COMMIT}/__tests__`;
   const show = cover => isPharoTest(cover) ? `\`${cover}\`` : cover;
   const escape = text => text.replaceAll("|", "\\|").replace(/<(?!=)/g, "&lt;");
+  const here = ({ covers, reason }) => !covers ? `**Left out.** ${escape(reason)}`
+    : [...covers.map(show), ...(reason ? [`**Only in Pharo.** ${escape(reason)}`] : [])].join("<br>");
   return `# What the tests of the reference cover here
 
 \`interop/coverage.mjs --write\` writes this page from \`interop/coverage-list.mjs\`, and CI checks that it is up to date.
@@ -73,20 +86,21 @@ function page() {
 These are all the tests of [index.test.ts](${link}/index.test.ts), [limits.test.ts](${link}/limits.test.ts) and [flow-control.test.ts](${link}/flow-control.test.ts) of the JavaScript library, at the commit that this library is checked against. Of ${all.length} tests, ${covered.length} are covered and ${all.length - covered.length} are left out with a reason.
 
 - **${fourWays.length} tests have a scenario.** A name in plain words is a scenario of [scenarios.mjs](../interop/scenarios.mjs). It runs with Node and Node, Node and Pharo, Pharo and Node, and Pharo and Pharo, and the outcomes must be the same.
-- **${covered.length - fourWays.length} tests have only a test in Pharo.** They look at what a program on the other side cannot see, such as how the window of a stream grows, which messages a promise saves, or what happens inside while a session ends. Or the pinned npm package behaves differently from the commit.
+- **${covered.length - fourWays.length} tests have only a test in Pharo.** The other library does not take part, and the line says why no scenario can show it.
 - The groups "HTTP requests" and "WebSockets" also run unchanged against a server of Pharo.
 ${groups.map(({ file, group, tests }) => `
 ## ${group ? `${group.replace(/ \(\d\)$/, "")}` : "Outside of the groups"}${file === "index.test.ts" ? "" : ` (${file})`}
 
 | Test of the reference | Here |
 | --- | --- |
-${tests.map(test => `| ${escape(test.name)} | ${test.covers ? test.covers.map(show).join("<br>") : `**Left out.** ${escape(test.reason)}`} |`).join("\n")}
+${tests.map(test => `| ${escape(test.name)} | ${here(test)} |`).join("\n")}
 `).join("")}`;
 }
 
 fetchReference();
 checkNames();
 checkCovers();
+checkReasons();
 const text = page();
 if (process.argv.includes("--write")) writeFileSync(PAGE, text);
 else if (!existsSync(PAGE) || readFileSync(PAGE, "utf8") !== text) wrong.push("docs/coverage.md is not up to date: node coverage.mjs --write");

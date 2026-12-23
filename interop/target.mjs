@@ -1,7 +1,7 @@
 // The object that the scenarios call. `CwScenarioTarget` is the same in Pharo: a change here needs
 // one there. Every session gets an object of its own.
 
-import { RpcTarget } from "capnweb";
+import { RpcStub, RpcTarget } from "capnweb";
 
 export class Counter extends RpcTarget {
   #count;
@@ -29,6 +29,21 @@ export class Counter extends RpcTarget {
 // A value that no message can carry.
 class Unsendable {
   secret = 1;
+}
+
+// Holds a stub of its own.
+class Keeper extends RpcTarget {
+  #counter;
+  #whenReleased;
+
+  constructor(counter, whenReleased) {
+    super();
+    this.#counter = new RpcStub(counter);
+    this.#whenReleased = whenReleased;
+  }
+
+  get counter() { return this.#counter; }
+  [Symbol.dispose]() { this.#whenReleased(); }
 }
 
 function cycle() {
@@ -59,9 +74,16 @@ async function readAll(stream) {
 }
 
 export class ScenarioTarget extends RpcTarget {
+  // Not for the other side.
+  secret = "swordfish";
+
+  #made = 0;
   #released = 0;
+  #written = 0;
   #list = [];
   #held;
+
+  #hidden() { return this.secret; }
 
   // Values and errors
 
@@ -111,7 +133,13 @@ export class ScenarioTarget extends RpcTarget {
 
   // Objects
 
-  makeCounter(count) { return new Counter(count, () => this.#released++); }
+  makeCounter(count) {
+    this.#made++;
+    return new Counter(count, () => this.#released++);
+  }
+
+  makeKeeper() { return new Keeper(this.makeCounter(1), () => this.#list.push("the keeper is gone")); }
+  counterInObject() { return { counter: this.makeCounter(1) }; }
 
   // The same object twice in one result.
   makeTwins() {
@@ -120,6 +148,12 @@ export class ScenarioTarget extends RpcTarget {
   }
 
   released() { return this.#released; }
+
+  // How many counters somebody still holds, once nothing changes any more.
+  async left() {
+    await sleep(30);
+    return this.#made - this.#released;
+  }
   incrementCounter(counter, amount = 1) { return counter.increment(amount); }
   callSquare(self, number) { return { result: self.square(number) }; }
   async callFunction(callback, value) { return { result: await callback(value) }; }
@@ -232,6 +266,58 @@ export class ScenarioTarget extends RpcTarget {
     return "written";
   }
 
+  // Gives all chunks to the stream before the first one is written.
+  async writeAtOnce(stream, chunks) {
+    const writer = stream.getWriter();
+    await Promise.all(chunks.map(chunk => writer.write(chunk)));
+    await writer.close();
+    return "written";
+  }
+
+  async writeMuch(stream, size, count) {
+    const writer = stream.getWriter();
+    const chunk = "x".repeat(size);
+    this.#written = 0;
+    for (let each = 0; each < count; each++) {
+      this.#written++;
+      await writer.write(chunk);
+    }
+    await writer.close();
+    return "written";
+  }
+
+  // How many chunks `writeMuch` has begun, once it has to wait.
+  async written() {
+    let before;
+    do {
+      before = this.#written;
+      await sleep(50);
+    } while (before !== this.#written);
+    return before;
+  }
+
+  async writeCounters(stream, count) {
+    const writer = stream.getWriter();
+    try {
+      for (let each = 1; each <= count; each++) await writer.write([this.makeCounter(each)]);
+      await writer.close();
+      return "written";
+    } catch (error) {
+      return error.message;
+    }
+  }
+
+  async writeUnsendable(stream) {
+    try {
+      await stream.getWriter().write([this.makeCounter(1), new Unsendable()]);
+      return "no error";
+    } catch (error) {
+      return error.name;
+    }
+  }
+
+  makeWritable() { return new WritableStream(); }
+
   // Writes one chunk, and is not done in the time of a scenario.
   async writeAndWait(stream) {
     await stream.getWriter().write("first");
@@ -273,6 +359,7 @@ export class ScenarioTarget extends RpcTarget {
   blobInSet() { return new Set([this.blob("no", "")]); }
   async textOfBlobs(one, other) { return `${await one.text()}|${await other.text()}`; }
   async sizeOfBlob(blob) { return [blob.type, (await blob.arrayBuffer()).byteLength]; }
+  sizeOfBytes(bytes) { return [bytes.length, bytes.at(-1)]; }
   headerOf(headers, name) { return headers.get(name); }
 
   async textOfRequest(request) {

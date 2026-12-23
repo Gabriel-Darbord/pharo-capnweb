@@ -17,6 +17,9 @@
 //     heard log size          wait until so many things were written to the log, and write it down
 //     release name ...        give the result back
 //     dup name path           keep another reference
+//     settled path log        write the result to the log when it is there, or the text of its error
+//     sent kind               write down how many messages of that kind the client sent, such as `pull`
+//     openGate name           let a `$gated` stream go on
 //     onBroken path log name  write to the log when the object is lost, and release the variable, if any
 //     defer name form ms      a promise made by the client, which gets its value later
 //     pause ms                do nothing
@@ -28,6 +31,7 @@
 //     openRaw name path       open a WebSocket, and keep it apart from the variables
 //     send name message ...   send messages: a string goes out as it is, anything else as JSON
 //     receive name count      write down the next messages
+//     closed name             write down the code and the reason with which the server closed the connection
 //     refused name            write down the next message only as its kind, and the class of its error
 //
 // An argument is plain JSON, or an object whose first key starts with a dollar sign. The methods of
@@ -36,7 +40,10 @@
 // `over` says how the client reaches the server. A batch is one HTTP request, so it can wait only
 // once. `ends` marks a scenario that ends the session. `keptByNode` marks one after which a client of
 // Node still holds an object, by a mistake of the reference: `MapBuilder.pushCall()` copies the stub
-// that a call uses, and nothing releases the copy.
+// that a call uses, and nothing releases the copy. It says exactly which tables are left.
+
+// The client still holds one object of the server.
+const serverObjectKept = { client: [[2, 1]], server: [[1, 2]] };
 
 const both = ["batch", "websocket"];
 const socket = ["websocket"];
@@ -72,6 +79,11 @@ export const scenarios = [
     ],
   },
   {
+    name: "many bytes",
+    over: both,
+    steps: [["call", "a", "api.echo", { $bytes: 200000 }], ["call", "b", "api.sizeOfBytes", ref("a")], ["wait", "b"], ["release", "a", "b"]],
+  },
+  {
     name: "null and undefined",
     over: both,
     steps: [["call", "a", "api.returnNull"], ["call", "b", "api.returnUndefined"], ["wait", "a", "b"], ["release", "a", "b"]],
@@ -96,6 +108,16 @@ export const scenarios = [
       ...["toString", "hasOwnProperty", "constructor", "__proto__", "settings.toString", "settings.sizes.length", "settings.sizes.join"]
         .flatMap((name, index) => [["set", `p${index}`, ref(`api.${name}`)], ["call", `m${index}`, `api.${name}`], ["wait", `p${index}`, `m${index}`], ["release", `m${index}`]]),
     ],
+  },
+  {
+    name: "what an object keeps for itself",
+    over: both,
+    steps: [["call", "a", "api.secret"], ["call", "b", "api.#hidden"], ["set", "c", ref("api.#hidden")], ["fails", "a", "b", "c"], ["release", "a", "b"]],
+  },
+  {
+    name: "blocks for a result",
+    over: socket,
+    steps: [["call", "a", "api.square", 3], ["settled", "a", "good"], ["heard", "good", 1], ["call", "b", "api.throwError"], ["settled", "b", "bad"], ["heard", "bad", 1], ["release", "a", "b"]],
   },
   {
     name: "properties",
@@ -152,6 +174,14 @@ export const scenarios = [
     name: "a function of the client that fails",
     over: socket,
     steps: [["call", "a", "api.tryFunction", { $throw: "client error" }], ["wait", "a"], ["release", "a"]],
+  },
+  {
+    name: "a function of the client that takes its time",
+    over: socket,
+    steps: [
+      ["call", "a", "api.callFunction", { $slow: 20 }, 3], ["wait", "a"], ["set", "slow", { $stub: { $slow: 20 } }], ["call", "b", "slow", 4], ["set", "object", { $stub: { deep: { slow: { $slow: 5 } } } }],
+      ["call", "c", "object.deep.slow", 5], ["wait", "b", "c"], ["release", "a", "b", "c", "slow", "object"],
+    ],
   },
   {
     name: "an object of the client",
@@ -274,6 +304,14 @@ export const scenarios = [
     steps: [["call", "twins", "api.makeTwins"], ["value", "v", "twins"], ["call", "a", "v.one.increment", 1], ["call", "b", "v.other.increment", 1], ["wait", "a", "b"], ["release", "a", "b", "twins"], ["call", "after", "api.released"], ["wait", "after"], ["release", "after"]],
   },
   {
+    name: "release an object that holds another one",
+    over: socket,
+    steps: [
+      ["call", "keeper", "api.makeKeeper"], ["call", "a", "keeper.counter.increment", 1], ["set", "value", ref("keeper.counter.value")], ["call", "d", "keeper.counter.increment", 1], ["wait", "a", "value", "d", "keeper"], ["release", "a", "d", "keeper"], ["call", "b", "api.appended"], ["call", "c", "api.released"], ["wait", "b", "c"],
+      ["release", "b", "c"],
+    ],
+  },
+  {
     name: "release every reference",
     over: socket,
     steps: [
@@ -332,10 +370,18 @@ export const scenarios = [
   {
     name: "map with a captured object",
     over: socket,
-    keptByNode: true,
+    keptByNode: serverObjectKept,
     steps: [
       ["call", "numbers", "api.numbers", 3], ["call", "counter", "api.makeCounter", 0], ["set", "sums", { $mapped: ["numbers", "each", { $call: ["counter.increment", ref("each")] }] }], ["wait", "sums"],
       ["release", "sums", "numbers", "counter"],
+    ],
+  },
+  {
+    name: "map that passes an object on",
+    over: socket,
+    steps: [
+      ["set", "sink", { $stub: { $log: "taken", answer: "thanks" } }], ["call", "entry", "api.counterInObject"], ["set", "a", { $mapped: ["entry", "each", { $call: ["sink", ref("each.counter")] }] }], ["wait", "a"],
+      ["heard", "taken", 1], ["release", "a", "entry", "sink"], ["call", "b", "api.left"], ["wait", "b"], ["release", "b"],
     ],
   },
   {
@@ -363,6 +409,16 @@ export const scenarios = [
     steps: [
       ["defer", "later", { $dup: "api" }, 30], ["call", "a", "later.append", "a"], ["call", "b", "later.append", "b"], ["set", "color", ref("later.settings.color")], ["call", "all", "later.appended"], ["wait", "all", "a", "b", "color"],
       ["call", "stream", "later.readAll", { $readable: [1, 2] }], ["wait", "stream"], ["release", "a", "b", "all", "stream", "later"],
+    ],
+  },
+  {
+    name: "only the last result is asked for",
+    over: socket,
+    steps: [
+      ["defer", "later", { $dup: "api" }, 20], ["call", "counter", "later.makeCounter", 1], ["call", "a", "counter.increment", 2], ["wait", "a"], ["sent", "push"], ["sent", "pull"],
+      ["set", "value", { $adopt: "counter.value" }], ["pause", 10], ["sent", "push"], ["wait", "value"], ["set", "again", ref("counter.value")], ["wait", "again"], ["sent", "push"], ["sent", "pull"],
+      ["defer", "deferred", { $dup: "counter" }, 20], ["call", "b", "deferred.increment", 3], ["wait", "b"], ["sent", "pull"], ["set", "adopted", { $adopt: "counter" }], ["call", "c", "adopted.increment", 4], ["wait", "c"], ["sent", "pull"],
+      ["release", "a", "b", "c", "adopted", "deferred", "later"],
     ],
   },
   {
@@ -443,6 +499,29 @@ export const scenarios = [
     ],
   },
   {
+    name: "the server writes faster than the client reads",
+    over: socket,
+    steps: [
+      ["call", "a", "api.writeAtOnce", { $writable: "a", slow: 10 }, [0, 1, 2, 3, 4]], ["wait", "a"], ["heard", "a", 6], ["call", "b", "api.writeMuch", { $gated: "b", gate: "b" }, 40000, 20], ["call", "c", "api.written"], ["wait", "c"], ["heard", "b", 0],
+      ["openGate", "b"], ["wait", "b"], ["heard", "b", 1], ["call", "d", "api.written"], ["wait", "d"], ["release", "a", "b", "c", "d"],
+    ],
+  },
+  {
+    name: "an error frees a writer that waits",
+    over: socket,
+    steps: [
+      ["call", "a", "api.writeMuch", { $gated: "a", gate: "a", failAt: 2 }, 100000, 20], ["call", "b", "api.written"], ["wait", "b"], ["openGate", "a"], ["wait", "a"], ["call", "c", "api.written"], ["wait", "c"], ["release", "a", "b", "c"],
+    ],
+  },
+  {
+    name: "the server writes objects",
+    over: socket,
+    steps: [
+      ["call", "a", "api.writeCounters", { $taking: "a" }, 2], ["wait", "a"], ["heard", "a", 3], ["call", "b", "api.left"], ["wait", "b"], ["call", "c", "api.writeCounters", { $taking: "c", failAt: 3 }, 100], ["wait", "c"], ["heard", "c", 2],
+      ["call", "d", "api.left"], ["wait", "d"], ["call", "e", "api.writeUnsendable", { $writable: "e" }], ["wait", "e"], ["call", "f", "api.left"], ["wait", "f"], ["release", "a", "b", "c", "d", "e", "f"],
+    ],
+  },
+  {
     name: "the server stops writing",
     over: socket,
     steps: [["call", "a", "api.abort", { $writable: "a" }, "I give up"], ["wait", "a"], ["heard", "a", 2], ["release", "a"], ["call", "b", "api.ignore", { $writable: "b" }], ["wait", "b"], ["heard", "b", 1], ["release", "b"]],
@@ -466,6 +545,11 @@ export const scenarios = [
       ["call", "f", "api.blobInObject"], ["call", "g", "api.blobs"], ["wait", "f", "g"], ["call", "h", "api.echo", { $bigBlob: 256 }], ["wait", "h"], ["call", "i", "api.sizeOfBlob", { $bigBlob: 1048576 }], ["wait", "i"],
       ["release", "a", "b", "c", "d", "e", "f", "g", "h", "i"],
     ],
+  },
+  {
+    name: "a blob for a function of the client",
+    over: socket,
+    steps: [["set", "same", { $stub: { $same: true } }], ["call", "a", "same", { $blob: "loopback content", type: "text/plain" }], ["wait", "a"], ["release", "a", "same"]],
   },
   {
     name: "a blob that nobody waits for",
@@ -601,6 +685,15 @@ export const scenarios = [
     ],
   },
   {
+    name: "arguments of calls after the connection broke",
+    over: socket,
+    ends: true,
+    steps: [
+      ["defer", "later", { $dup: "api" }, 60], ["call", "a", "later.echo", { $counter: 1, log: "a" }], ["onBroken", "api", "broken"], ["drop"], ["heard", "broken", 1], ["wait", "a"],
+      ["heard", "a", 1], ["set", "given", { $stub: { $counter: 1, log: "b" } }], ["set", "b", { $mapped: ["later.settings", "each", { $call: ["given.increment", 1] }] }], ["wait", "b"], ["release", "b", "given"], ["heard", "b", 1],
+    ],
+  },
+  {
     name: "the server writes, and the connection breaks",
     over: socket,
     ends: true,
@@ -624,10 +717,18 @@ export const scenarios = [
     ],
   },
   {
+    name: "the reason of a close frame",
+    over: socket,
+    steps: [
+      ["openRaw", "short"], ["send", "short", ["abort", ["error", "Error", "enough"]]], ["closed", "short"], ["openRaw", "long"], ["send", "long", ["abort", ["error", "Error", { $repeat: ["é", 100] }]]], ["closed", "long"],
+    ],
+  },
+  {
     name: "messages of a stream",
     over: socket,
     steps: [
       ["openRaw", "raw"], ["send", "raw", push("writeTo", ["writable", -1], [["x"]]), ["pull", 1]], ["receive", "raw", 1], ["send", "raw", ["resolve", 1, null]], ["receive", "raw", 1], ["send", "raw", ["resolve", 2, null]], ["receive", "raw", 2],
+      ["openRaw", "odd"], ["send", "odd", push("makeWritable"), ["pull", 1]], ["receive", "odd", 1], ["send", "odd", ["push", ["pipeline", -1, ["not", "a", "method"], [["export", -1]]]], ["pull", 2]], ["receive", "odd", 2],
       ["openRaw", "blob"], ["send", "blob", push("blob", "hello", "text/plain"), ["pull", 1]], ["receive", "blob", 2],
     ],
   },
@@ -644,9 +745,10 @@ export const scenarios = [
     name: "limits of every session",
     over: socket,
     steps: [
-      ["openRaw", "fine"], ["send", "fine", push("count", ["bigint", { $repeat: ["9", 16384] }]), ["pull", 1]], ["receive", "fine", 1], ["send", "fine", push("count", nested(250, 1, [["$"]])), ["pull", 2]], ["receive", "fine", 1],
+      ["openRaw", "fine"], ["send", "fine", push("count", ["bigint", { $repeat: ["9", 16384] }]), ["pull", 1]], ["receive", "fine", 1], ["send", "fine", push("count", nested(254, 1, [["$"]])), ["pull", 2]], ["receive", "fine", 1],
       ["send", "fine", ["push", nested(64, 1, ["pipeline", 0, ["count"], ["$"]])], ["pull", 3]], ["receive", "fine", 1],
-      ["openRaw", "digits"], ["send", "digits", ["push", ["bigint", { $repeat: ["9", 16385] }]]], ["receive", "digits", 1], ["openRaw", "deep"], ["send", "deep", ["push", nested(261, 1, [["$"]])]], ["receive", "deep", 1],
+      ["openRaw", "digits"], ["send", "digits", ["push", ["bigint", { $repeat: ["9", 16385] }]]], ["receive", "digits", 1], ["openRaw", "deep"], ["send", "deep", ["push", nested(256, 1, [["$"]])]], ["receive", "deep", 1],
+      ["openRaw", "argument"], ["send", "argument", push("count", nested(255, 1, [["$"]]))], ["receive", "argument", 1],
     ],
   },
   {

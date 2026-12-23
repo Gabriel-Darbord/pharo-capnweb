@@ -1,6 +1,7 @@
 // Plays the scenarios as a client of Node, and writes down what it sees. `CwScenarioPlayer` does the
 // same in Pharo. The steps are explained in `scenarios.mjs`.
 
+import { isDeepStrictEqual } from "node:util";
 import { deserialize, newHttpBatchRpcSession, RpcPromise, RpcSession, RpcStub, serialize, WebSocketTransport } from "capnweb";
 import { Counter } from "./target.mjs";
 
@@ -47,8 +48,56 @@ async function describeError(error) {
 
 // A stub answers names such as `toString` itself, so that they never reach the server. The path of a
 // scenario marks them, and this transport takes the mark away, as the tests of the reference do.
+// It also counts what the client asks for.
 class PlainNames extends WebSocketTransport {
-  send(message) { return super.send(message.replaceAll(HIDDEN, "")); }
+  sent = { push: 0, pull: 0 };
+
+  send(message) {
+    this.sent[JSON.parse(message)[0]]++;
+    return super.send(message.replaceAll(HIDDEN, ""));
+  }
+}
+
+// How many objects and promises an answer names. The client holds each of them from then on.
+function namedIn(expression) {
+  if (!(expression instanceof Array)) return expression && typeof expression === "object" ? namedIn(Object.values(expression)) : 0;
+  const [kind, id] = expression;
+  if (["export", "promise"].includes(kind) && Number.isInteger(id)) return 1;
+  return expression.reduce((sum, each) => sum + namedIn(each), 0);
+}
+
+// The same as the transport of `newHttpBatchRpcSession`, which shows nobody its session. This one ends
+// only when it is told to, so that the tables can be read once everything is released.
+class WatchedBatch {
+  // The main object, each call, and each object in an answer. No more than that may be in the table of
+  // the server when it answers. A batch has no way to give a result back.
+  held = 1;
+
+  #messages = [];
+  #answers;
+  #end = Promise.withResolvers();
+
+  constructor(url) { this.#answers = this.#exchange(url); }
+
+  async #exchange(url) {
+    await new Promise(resolve => setImmediate(resolve));
+    const messages = this.#messages;
+    this.#messages = undefined;
+    const answer = await (await fetch(url, { method: "POST", body: messages.join("\n") })).text();
+    const answers = answer ? answer.split("\n") : [];
+    this.held += messages.filter(each => ["push", "pipe"].includes(JSON.parse(each)[0])).length + namedIn(answers.map(each => JSON.parse(each)));
+    return answers;
+  }
+
+  send(message) { this.#messages?.push(message); }
+  end() { this.#end.resolve(); }
+
+  async receive() {
+    const answers = await this.#answers;
+    if (answers.length) return answers.shift();
+    await this.#end.promise;
+    throw new Error("Batch RPC request ended.");
+  }
 }
 
 const keyOf = name => (/^\d+$/.test(name) ? Number(name) : name in RpcPromise.prototype ? HIDDEN + name : name);
@@ -64,6 +113,7 @@ class RawConnection {
 
   constructor(url) {
     this.socket = new WebSocket(url);
+    this.socket.addEventListener("close", ({ code, reason }) => { this.end = [code, reason]; });
     this.socket.addEventListener("message", ({ data }) => this.received.push(JSON.parse(data)));
     this.opened = new Promise((resolve, reject) => {
       this.socket.addEventListener("open", resolve);
@@ -87,14 +137,18 @@ class Player {
     this.records = [];
     this.sessions = [];
     this.raw = new Map();
+    this.gates = new Set();
   }
 
-  open(name, path = "/api") {
+  openSession(name, path = "/api") {
     if (this.over === "batch") {
       this.variables.set(name, newHttpBatchRpcSession(`http://${this.address}/api`));
       return;
     }
-    const session = new RpcSession(new PlainNames(new WebSocket(`ws://${this.address}${path}`)));
+    this.transport = this.over === "watched batch"
+      ? new WatchedBatch(`http://${this.address}/watched`)
+      : new PlainNames(new WebSocket(`ws://${this.address}${path}`));
+    const session = new RpcSession(this.transport);
     this.sessions.push(session);
     this.variables.set(name, session.getRemoteMain());
   }
@@ -150,6 +204,16 @@ class Player {
     return value;
   }
 
+  $bytes(size) { return new Uint8Array(size).map((_, index) => index); }
+  $adopt(path) { return new RpcPromise(this.at(path)); }
+
+  $slow(milliseconds) {
+    return async number => {
+      await sleep(milliseconds);
+      return number * 2;
+    };
+  }
+
   $increment() { return number => number + 1; }
   $same() { return value => describe(value); }
   $throw(message) { return () => { throw new TypeError(message); }; }
@@ -180,11 +244,37 @@ class Player {
     }, { highWaterMark: 0 });
   }
 
-  $writable(name, { failAt }) {
+  $gated(name, { gate, failAt }) {
+    let count = 0;
+    return new WritableStream({
+      write: async () => {
+        await until(() => this.gates.has(gate));
+        if (++count === failAt) throw new Error("Write failed");
+      },
+      close: () => { this.log(name).push(count); },
+    });
+  }
+
+  // Each chunk holds a counter, which belongs to the one who reads it.
+  $taking(name, { failAt }) {
     const log = this.log(name);
     return new WritableStream({
-      write(chunk) {
+      async write([counter]) {
+        const count = await counter.increment(1);
+        counter[Symbol.dispose]();
+        if (count === failAt) throw new Error("Write failed");
+        log.push(count);
+      },
+      close() { log.push("closed"); },
+    });
+  }
+
+  $writable(name, { failAt, slow }) {
+    const log = this.log(name);
+    return new WritableStream({
+      async write(chunk) {
         if (chunk === failAt) throw new Error("Write failed");
+        if (slow) await sleep(slow);
         log.push(chunk);
       },
       close() { log.push("closed"); },
@@ -209,7 +299,7 @@ class Player {
 
   // The steps
 
-  connect(name, path) { this.open(name, path); }
+  connect(name, path) { this.openSession(name, path); }
   set(name, form) { this.variables.set(name, this.build(form)); }
 
   call(name, path, ...forms) {
@@ -233,6 +323,21 @@ class Player {
       this.log(name).push(error.message);
       if (other) this.at(other)[Symbol.dispose]();
     });
+  }
+
+  settled(path, name) {
+    const promise = this.at(path);
+    promise.then(value => { this.log(name).push(value); }, () => {});
+    promise.catch(error => { this.log(name).push(error.message); });
+  }
+
+  sent(kind) { this.records.push(this.transport.sent[kind]); }
+  openGate(gate) { this.gates.add(gate); }
+
+  async closed(name) {
+    const raw = this.raw.get(name);
+    await until(() => raw.end);
+    this.records.push(raw.end);
   }
 
   async status(method) {
@@ -259,8 +364,7 @@ class Player {
   }
 
   async fails(...names) {
-    for (const name of names) {
-      const { value, error } = await this.outcomeOf(this.at(name));
+    for (const { value, error } of await Promise.all(names.map(name => this.outcomeOf(this.at(name))))) {
       this.records.push(error ? ["fails", error.name] : ["succeeds", await describe(value)]);
     }
   }
@@ -322,17 +426,52 @@ class Player {
     return (await fetch(`http://${this.address}/stats`)).json();
   }
 
-  async play(scenario) {
-    const before = (await this.stats()).requests;
-    this.open("api");
+  async playSteps(scenario) {
+    this.openSession("api");
     for (const [step, ...forms] of scenario.steps) {
       const done = this[step](...forms);
       // Without a promise there is no turn of the event loop, in which a batch would go out.
       if (done) await done;
     }
+  }
+
+  // Once with the client of the library, and once more where both sides show their tables.
+  async playBatch(scenario) {
+    const before = (await this.stats()).requests;
+    await this.playSteps(scenario);
+    const requests = (await this.stats()).requests - before;
+    const watched = new Player(this.address, "watched batch");
+    await watched.playSteps(scenario);
+    if (!isDeepStrictEqual(watched.records, this.records)) {
+      throw new Error(`The watched batch is not the same: ${JSON.stringify(watched.records)}`);
+    }
+    const client = watched.tablesOfClient();
+    watched.transport.end();
+    const { server, ended } = await this.batchOfServer();
+    if (!isDeepStrictEqual(server, [[1, watched.transport.held]])) {
+      throw new Error(`The server holds ${JSON.stringify(server)}, but the batch explains ${watched.transport.held}`);
+    }
+    return { records: this.records, requests, tables: { client, server, ended } };
+  }
+
+  // The tables of a session that is over: when its answer went out, and at the end.
+  async batchOfServer() {
+    await until(async () => (await this.stats()).sessions.length === 0);
+    const batches = await (await fetch(`http://${this.address}/batches`)).json();
+    return { server: batches.map(each => each.answered), ended: batches.map(each => each.ended) };
+  }
+
+  tablesOfClient() {
+    return this.sessions.map(each => each.getStats()).map(each => [each.imports, each.exports]);
+  }
+
+  async play(scenario) {
+    if (this.over === "batch") return this.playBatch(scenario);
+    const before = (await this.stats()).requests;
+    await this.playSteps(scenario);
     for (const { socket } of this.raw.values()) socket.close();
     const tables = async () => ({
-      client: this.sessions.map(each => each.getStats()).map(each => [each.imports, each.exports]),
+      client: this.tablesOfClient(),
       server: (await this.stats()).sessions,
     });
     const isEmpty = ({ client, server }) =>
