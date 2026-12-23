@@ -29,9 +29,9 @@ CwRawConnection class >> to: aUrl [
 
 { #category : 'running' }
 CwRawConnection >> close [
-	"Without a word: the other side may have closed the connection already."
+	"Without a word: the other side may have closed the connection already. A stream that is closed has no socket any more."
 
-	webSocket stream socket closeAndDestroy
+	webSocket stream socket ifNotNil: [ :socket | socket closeAndDestroy ]
 ]
 
 { #category : 'initialization' }
