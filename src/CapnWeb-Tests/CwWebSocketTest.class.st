@@ -85,9 +85,9 @@ CwWebSocketTest >> testConnectionBreaks [
 	api onBroken: [ :error | broken := error messageText ].
 	self waitUntil: [ server exportCount = 2 ].
 	(server instVarNamed: 'transport') destroy.
-	self should: [ self wait: waiting ] fail: 'Error' with: 'Peer closed WebSocket\: 1006 '.
+	self should: [ self wait: waiting ] fail: 'Error' with: 'WebSocket connection failed\.'.
 	self waitUntil: [ broken isNotNil and: [ server isOpen not ] ].
-	self assert: broken equals: 'Peer closed WebSocket: 1006 '.
+	self assert: broken equals: 'WebSocket connection failed.'.
 	self deny: server isOpen.
 	self
 		assert: {
@@ -234,7 +234,7 @@ CwWebSocketTest >> testStreamEndsWithTheConnection [
 	stream := self wait: result.
 	self assert: stream next equals: 'chunk'.
 	(server instVarNamed: 'transport') destroy.
-	self should: [ stream upToEnd ] fail: 'Error' with: 'Peer closed WebSocket\: 1006 '.
+	self should: [ stream upToEnd ] fail: 'Error' with: 'WebSocket connection failed\.'.
 	self waitUntil: [ isStopped ].
 	self assert: isStopped
 ]

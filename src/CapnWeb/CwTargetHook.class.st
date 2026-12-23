@@ -125,6 +125,7 @@ CwTargetHook >> throughPropertyOf: anArray do: aBlock [
 
 	| property |
 	property := self getPath: (anArray first: 1).
+	property name: anArray first.
 	^ [ aBlock value: property value: anArray allButFirst ] ensure: [ property release ]
 ]
 

@@ -799,6 +799,13 @@ CwSession >> streamImport: anInteger path: anArray with: aCwPayload [
 	^ CwWrite result: result size: size
 ]
 
+{ #category : 'accessing' }
+CwSession >> transport [
+	"What carries my messages."
+
+	^ transport
+]
+
 { #category : 'initialization' }
 CwSession >> transport: anObject [
 

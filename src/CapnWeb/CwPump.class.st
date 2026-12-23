@@ -51,7 +51,7 @@ CwPump >> drop [
 CwPump >> failWith: anError [
 	"What was read before the error still arrives."
 
-	writer waitForAnswers.
+	writer flush.
 	stream cancel: anError.
 	writer abort: (session errorFrom: anError)
 ]

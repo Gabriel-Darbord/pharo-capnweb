@@ -35,7 +35,9 @@ Class {
 CwPromise class >> do: aBlock [
 	"Answer a promise for the value of aBlock, which runs in a process of its own.
 
-		(CwPromise do: [ 1 second wait. 42 ]) wait"
+		(CwPromise do: [ 1 second wait. 42 ]) wait
+
+	An exposed method that takes long can answer me, and the other calls of its session go on. No time limit ends aBlock, and it runs to its end even if the session is over."
 
 	^ CwTurn do: [
 			  | deferred |

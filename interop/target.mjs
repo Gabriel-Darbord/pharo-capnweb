@@ -1,0 +1,251 @@
+// The object that the scenarios call. `CwScenarioTarget` is the same in Pharo: a change here needs
+// one there. Every session gets an object of its own.
+
+import { RpcTarget } from "capnweb";
+
+export class Counter extends RpcTarget {
+  #count;
+  #whenReleased;
+
+  constructor(count, whenReleased = () => {}) {
+    super();
+    this.#count = count;
+    this.#whenReleased = whenReleased;
+  }
+
+  increment(amount = 1) {
+    return (this.#count += amount);
+  }
+
+  get value() {
+    return this.#count;
+  }
+
+  [Symbol.dispose]() {
+    this.#whenReleased();
+  }
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const bytesOf = text => new TextEncoder().encode(text);
+
+function streamOf(chunks, error) {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      if (!error) controller.close();
+    },
+    pull(controller) {
+      if (error) controller.error(error);
+    },
+  });
+}
+
+async function readAll(stream) {
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return chunks;
+}
+
+export class ScenarioTarget extends RpcTarget {
+  #released = 0;
+  #list = [];
+  #held;
+
+  // Values and errors
+
+  echo(value) { return value; }
+  square(number) { return number * number; }
+  returnNull() { return null; }
+  returnUndefined() {}
+  count(...values) { return values.filter(each => each != null).length; }
+
+  throwError() { throw new RangeError("test error"); }
+
+  throwWithProperties() {
+    throw Object.assign(new Error("not allowed"), {
+      code: "E_DENIED",
+      status: 403,
+      details: { user: "ada", tags: ["a", "b"] },
+      since: new Date(1234),
+    });
+  }
+
+  throwWithCause() { throw new Error("outer", { cause: new TypeError("inner") }); }
+
+  get settings() { return { color: "blue", sizes: [10, 20, 30] }; }
+  get listener() { return new Counter(100); }
+
+  // Objects
+
+  makeCounter(count) { return new Counter(count, () => this.#released++); }
+
+  // The same object twice in one result.
+  makeTwins() {
+    const counter = this.makeCounter(1);
+    return { one: counter, other: counter };
+  }
+
+  released() { return this.#released; }
+  incrementCounter(counter, amount = 1) { return counter.increment(amount); }
+  callSquare(self, number) { return { result: self.square(number) }; }
+  async callFunction(callback, value) { return { result: await callback(value) }; }
+
+  async callTimes(callback, times) {
+    const results = [];
+    for (let each = 1; each <= times; each++) results.push(await callback(each));
+    return results;
+  }
+
+  async tryFunction(callback) {
+    try {
+      return { result: await callback() };
+    } catch (error) {
+      return { name: error.name, message: error.message };
+    }
+  }
+
+  giveBack(stub) { return { it: stub.dup() }; }
+  setOfCounters() { return new Set([this.makeCounter(5)]); }
+
+  async incrementSet(set) {
+    const results = [];
+    for (const counter of set) results.push(await counter.increment(1));
+    return { isSet: set instanceof Set, results };
+  }
+
+  async incrementKeys(map) {
+    const results = [];
+    for (const [counter, amount] of map) results.push(await counter.increment(amount));
+    return { isMap: map instanceof Map, results };
+  }
+
+  hold(stub) { this.#held = stub.dup(); }
+  callHeld(value) { return this.#held(value); }
+  callMethodHeld(value) { return this.#held.increment(value); }
+
+  letGo() {
+    this.#held[Symbol.dispose]();
+    this.#held = undefined;
+  }
+
+  // Order
+
+  append(value) { return this.#list.push(value); }
+  appended() { return this.#list; }
+
+  async later(value, milliseconds) {
+    await sleep(milliseconds);
+    return value;
+  }
+
+  async counterLater(count, milliseconds) {
+    await sleep(milliseconds);
+    return this.makeCounter(count);
+  }
+
+  // Lists for map()
+
+  numbers(size) { return Array.from({ length: size }, (_, index) => index); }
+  users() { return [1, 2, 3].map(id => this.user(id)); }
+  user(id) { return { id, name: ["Ada", "Alan", "Grace"][id - 1], friends: [1, 2, 3].filter(each => each !== id) }; }
+
+  // Streams
+
+  readAll(stream) { return readAll(stream); }
+
+  // How many chunks come before the error is a matter of time.
+  async errorOf(stream) {
+    try {
+      await readAll(stream);
+      return "no error";
+    } catch (error) {
+      return error.message;
+    }
+  }
+
+  async readFirst(stream) {
+    const reader = stream.getReader();
+    const { value } = await reader.read();
+    await reader.cancel();
+    return value;
+  }
+
+  ignore(_stream) { return "ignored"; }
+  readNested(data) { return readAll(data.stream); }
+
+  async incrementAll(stream) {
+    const results = [];
+    for await (const counter of stream) {
+      results.push(await counter.increment(1));
+      counter[Symbol.dispose]();
+    }
+    return results;
+  }
+
+  stream(size) { return streamOf(this.numbers(size)); }
+  streamInObject() { return { label: "nested", stream: streamOf(["a", "b"]) }; }
+  brokenStream() { return streamOf(["ok", "fine"], new Error("Stream failed")); }
+  streamForHolder(size) { return streamOf(Array(size).fill("x")); }
+  streamOfCounters() { return streamOf([this.makeCounter(10), this.makeCounter(20)]); }
+
+  async writeTo(stream, chunks) {
+    const writer = stream.getWriter();
+    for (const chunk of chunks) await writer.write(chunk);
+    await writer.close();
+    return "written";
+  }
+
+  async writeNested(data) { return this.writeTo(data.stream, ["nested"]); }
+
+  async abort(stream, reason) {
+    const writer = stream.getWriter();
+    await writer.write("first");
+    await writer.abort(new Error(reason));
+    return "aborted";
+  }
+
+  async writeUntilError(stream) {
+    const writer = stream.getWriter();
+    try {
+      for (let each = 1; each <= 100; each++) await writer.write(each);
+      await writer.close();
+      return "no error";
+    } catch (error) {
+      return error.message;
+    }
+  }
+
+  async copy(from, to) {
+    const writer = to.getWriter();
+    for await (const chunk of from) await writer.write(`copy of ${chunk}`);
+    await writer.close();
+    return "copied";
+  }
+
+  // Blobs and the types of the Fetch API
+
+  blob(text, type) { return new Blob([bytesOf(text)], { type }); }
+  blobs() { return ["first", "second", "third"].map(text => this.blob(text, "text/plain")); }
+  blobInObject() { return { name: "test.txt", blob: this.blob("file content", "text/plain"), size: 12 }; }
+  blobInSet() { return new Set([this.blob("no", "")]); }
+  async textOfBlobs(one, other) { return `${await one.text()}|${await other.text()}`; }
+  async sizeOfBlob(blob) { return [blob.type, (await blob.arrayBuffer()).byteLength]; }
+  headerOf(headers, name) { return headers.get(name); }
+
+  async textOfRequest(request) {
+    return [request.url, request.method, request.headers.get("x-custom"), await request.text()];
+  }
+
+  async textOfResponse(response) {
+    return [response.status, response.statusText, response.headers.get("x-custom"), await response.text()];
+  }
+
+  request() {
+    return new Request("http://example.com/api", { method: "POST", headers: { "X-Custom": "from server" }, body: "server body" });
+  }
+
+  response() {
+    return new Response("hello from server", { status: 201, statusText: "Created", headers: { "X-Custom": "from server" } });
+  }
+}

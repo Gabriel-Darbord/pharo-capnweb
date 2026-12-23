@@ -86,6 +86,12 @@ CwPromiseHook >> mapPath: anArray captures: aCwPayload instructions: anotherArra
 		  releasing: aCwPayload
 ]
 
+{ #category : 'accessing' }
+CwPromiseHook >> name: aString [
+
+	deferred whenResolved: [ :hook | hook name: aString ] whenRejected: [ :error |  ]
+]
+
 { #category : 'calling' }
 CwPromiseHook >> pull [
 

@@ -12,7 +12,7 @@ An exposed method gets me when the other side sends a stream, and writes like th
 
 	stream nextPut: 'a chunk'; nextPut: #[1 2 3]; close
 
-`nextPut:` waits only if too much is on its way. So an error over there is signalled by a later `nextPut:`, or by `close`, which waits until everything arrived. `abort:` ends without the rest. Whoever forgets to close me aborts me: this happens when the method returns.
+`nextPut:` waits only if too much is on its way. So an error over there is signalled by a later `nextPut:`, or by `close`, which waits until everything arrived. `flush` waits too, and leaves me open. `abort:` ends without the rest. Whoever forgets to close me aborts me: this happens when the method returns.
 
 Sending me gives me away. A stub in a chunk that comes to a block is released when the block ends: `dup` keeps it.
 
@@ -99,6 +99,13 @@ CwWritableStream >> close [
 	writer close
 ]
 
+{ #category : 'writing' }
+CwWritableStream >> flush [
+	"Wait until every chunk has arrived. If one of them could not be written, signal the error."
+
+	writer waitForAnswers
+]
+
 { #category : 'references' }
 CwWritableStream >> liveHook [
 	"A reference for a message. For the library itself."
@@ -112,12 +119,6 @@ CwWritableStream >> nextPut: aChunk [
 
 	writer write: aChunk.
 	^ aChunk
-]
-
-{ #category : 'private' }
-CwWritableStream >> waitForAnswers [
-
-	writer waitForAnswers
 ]
 
 { #category : 'initialization' }

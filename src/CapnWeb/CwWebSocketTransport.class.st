@@ -130,8 +130,9 @@ CwWebSocketTransport >> initialize [
 
 { #category : 'private' }
 CwWebSocketTransport >> lostError [
+	"The connection ended without a close frame. The JavaScript library has the same words for it."
 
-	^ CwError message: 'Peer closed WebSocket: 1006 '
+	^ CwError message: 'WebSocket connection failed.'
 ]
 
 { #category : 'sending' }

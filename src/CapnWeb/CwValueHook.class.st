@@ -2,12 +2,15 @@
 I stand for a value that is here: the result of a call, for example. My `payload` belongs to me.
 
 A path goes through the dictionaries and arrays of the value. Where it meets a stub, the stub answers for the rest of the path.
+
+`name` is the property that I am the value of, if a call goes through it. Only the message of an error needs it.
 "
 Class {
 	#name : 'CwValueHook',
 	#superclass : 'CwHook',
 	#instVars : [
-		'payload'
+		'payload',
+		'name'
 	],
 	#category : 'CapnWeb-Hooks',
 	#package : 'CapnWeb',
@@ -79,6 +82,19 @@ CwValueHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray 
 							  aCwPayload release.
 							  self class payload: result ] ]
 		  releasing: aCwPayload
+]
+
+{ #category : 'accessing' }
+CwValueHook >> name: aString [
+
+	name := aString
+]
+
+{ #category : 'private' }
+CwValueHook >> notAFunction: anArray [
+	"The words name the whole path."
+
+	^ super notAFunction: (name ifNil: [ anArray ] ifNotNil: [ { name } , anArray ])
 ]
 
 { #category : 'accessing' }

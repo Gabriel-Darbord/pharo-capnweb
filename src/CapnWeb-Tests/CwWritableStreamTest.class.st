@@ -175,6 +175,26 @@ CwWritableStreamTest >> testFailedPromiseInChunk [
 ]
 
 { #category : 'tests' }
+CwWritableStreamTest >> testFlush [
+	"It waits for the chunks written so far, and the stream goes on after it."
+
+	| seen |
+	stream := CwWritableStream do: [ :chunk | chunks add: chunk ].
+	self serveWriter: [ :out |
+			out
+				nextPut: 1;
+				nextPut: 2;
+				flush.
+			seen := chunks asArray.
+			out
+				nextPut: 3;
+				close ].
+	self wait: (api value: stream).
+	self assert: seen equals: #( 1 2 ).
+	self assert: chunks asArray equals: #( 1 2 3 )
+]
+
+{ #category : 'tests' }
 CwWritableStreamTest >> testForwarded [
 	"The stream goes through a session in the middle."
 

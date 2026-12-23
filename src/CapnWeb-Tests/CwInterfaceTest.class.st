@@ -45,6 +45,19 @@ CwInterfaceTest >> testClassChangesWhileAnObjectIsExposed [
 ]
 
 { #category : 'tests' }
+CwInterfaceTest >> testErrorNamesTheWholePath [
+
+	| stub |
+	stub := CwStub on: CwVault new.
+	self
+		should: [ (stub / 'name' call: 'color') wait: 1 second ]
+		raise: CwError
+		whoseDescriptionIncludes: '''name.color'' is not a function.'
+		description: 'The error does not name the path'.
+	stub release
+]
+
+{ #category : 'tests' }
 CwInterfaceTest >> testInheritedMethodIsExposed [
 
 	self assert: (CwInterface of: (self subclassWith: #(  ))) names asArray equals: #( 'echo' 'hang' 'loop' 'name' 'square' )

@@ -75,6 +75,13 @@ CwHook >> mapPath: anArray captures: aCwPayload instructions: anotherArray [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'accessing' }
+CwHook >> name: aString [
+	"A call goes through me, the value of the property aString. Whoever signals an error about the rest of the path may want to know it."
+
+	
+]
+
 { #category : 'streams' }
 CwHook >> newFlow [
 	"Answer who decides how much may be on its way to a stream that I stand for. Here there is no way: the next chunk waits until this one is written."
