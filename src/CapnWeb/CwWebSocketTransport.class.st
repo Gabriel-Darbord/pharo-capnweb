@@ -26,6 +26,13 @@ Class {
 	#tag : 'WebSocket'
 }
 
+{ #category : 'accessing' }
+CwWebSocketTransport class >> bufferSize [
+	"Answer how many bytes the system may keep for each direction of a socket."
+
+	^ 128 * 1024
+]
+
 { #category : 'instance creation' }
 CwWebSocketTransport class >> connectTo: aUrl main: anObject options: aCwOptions [
 	"Open a connection, and answer the transport of a session that is ready."
@@ -89,6 +96,15 @@ CwWebSocketTransport >> destroy [
 	"Cut the connection. A process that waits for it goes on at once."
 
 	stream socket ifNotNil: [ :socket | socket destroy ]
+]
+
+{ #category : 'private' }
+CwWebSocketTransport >> enlargeBuffers [
+	"The server of Zinc gives a socket buffers of 4 KB. With so little room, a process that writes a long message may wait for ever while another one waits to read from the same socket, as happens here all the time. It was seen on macOS, with nothing but sockets."
+
+	stream socket
+		setOption: 'SO_SNDBUF' value: self class bufferSize;
+		setOption: 'SO_RCVBUF' value: self class bufferSize
 ]
 
 { #category : 'private' }
@@ -213,6 +229,7 @@ CwWebSocketTransport >> run [
 	"Serve the connection in the current process, until it is closed."
 
 	stream timeout: session limits maxSilence asMilliSeconds / 1000.
+	self enlargeBuffers.
 	[ self writeFrames ] forkAt: Processor activePriority named: 'Cap''n Web writer'.
 	[
 		[ self readMessagesSafely ]
